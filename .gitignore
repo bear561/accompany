@@ -1,0 +1,27 @@
+node_modules/
+data/
+*.log
+.env
+.DS_Store
+
+# Flutter / Dart
+.dart_tool/
+.packages
+build/
+.gradle-build/
+.flutter-plugins
+.flutter-plugins-dependencies
+.idea/
+*.iml
+
+# Android
+android/.gradle/
+android/local.properties
+android/app/debug/
+android/app/release/
+
+# 构建产物与签名文件
+*.apk
+*.aab
+*.jks
+*.keystore

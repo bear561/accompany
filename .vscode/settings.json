@@ -1,0 +1,9 @@
+{
+  "java.import.gradle.enabled": false,
+  "java.import.exclusions": [
+    "**/android/**",
+    "**/build/**",
+    "**/.dart_tool/**",
+    "**/node_modules/**"
+  ]
+}
