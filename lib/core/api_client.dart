@@ -90,6 +90,15 @@ class ApiClient {
 
   Future<Map<String, dynamic>> focus() => _get('/v1/focus');
 
+  /// 服务器没有发布过版本时返回 null。
+  Future<Map<String, dynamic>?> latestVersion(String abi) async {
+    final response = await http
+        .get(_uri('/v1/version', {'abi': abi}))
+        .timeout(const Duration(seconds: 10));
+    if (response.statusCode == 404) return null;
+    return _decode(response);
+  }
+
   Future<void> unpair() async {
     // DELETE 没有请求体，不能带 Content-Type: application/json，
     // 否则 Fastify 会以"空 JSON body"拒绝。

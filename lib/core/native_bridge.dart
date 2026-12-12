@@ -76,6 +76,37 @@ class NativeBridge {
   static Future<void> startLocalFocus({required bool strict, required int endsAt}) =>
       _control.invokeMethod('startLocalFocus', {'strict': strict, 'endsAt': endsAt});
 
+  static Future<Map<String, dynamic>> appVersion() async {
+    final raw = await _control.invokeMethod<Map<dynamic, dynamic>>('getAppVersion');
+    return Map<String, dynamic>.from(raw ?? const {});
+  }
+
+  static Future<String> deviceAbi() async =>
+      await _control.invokeMethod<String>('getDeviceAbi') ?? 'arm64-v8a';
+
+  static Future<bool> canInstallPackages() async =>
+      await _control.invokeMethod<bool>('canInstallPackages') ?? false;
+
+  static Future<void> openInstallSettings() =>
+      _control.invokeMethod('openInstallSettings');
+
+  static Future<void> downloadUpdate({
+    required String url,
+    required String sha256,
+    required String fileName,
+  }) =>
+      _control.invokeMethod('downloadUpdate', {
+        'url': url,
+        'sha256': sha256,
+        'fileName': fileName,
+      });
+
+  static Future<int> lastUpdateCheckAt() async =>
+      await _control.invokeMethod<int>('getLastUpdateCheckAt') ?? 0;
+
+  static Future<void> setLastUpdateCheckAt(int ms) =>
+      _control.invokeMethod('setLastUpdateCheckAt', {'ms': ms});
+
   static Future<bool> isAdminActive() async =>
       await _control.invokeMethod<bool>('isAdminActive') ?? false;
 
