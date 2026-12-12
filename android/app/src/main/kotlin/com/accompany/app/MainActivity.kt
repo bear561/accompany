@@ -10,9 +10,22 @@ object AppVisibility {
 }
 
 class MainActivity : FlutterActivity() {
+    private var bridge: AccompanyBridge? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        AccompanyBridge(this).attach(flutterEngine)
+        val b = AccompanyBridge(this)
+        b.attach(flutterEngine)
+        bridge = b
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        bridge?.onRequestPermissionsResult(requestCode, grantResults)
     }
 
     override fun onResume() {

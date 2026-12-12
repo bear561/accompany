@@ -6,8 +6,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -78,8 +80,11 @@ class AccompanyBridge(private val activity: Activity) {
                         openNotificationSettings()
                         result.success(true)
                     }
-                    "requestNotificationPermission" -> {
-                        requestNotificationPermission()
+                    "requestNotificationPermission" -> requestNotificationPermission(result)
+                    "areNotificationsEnabled" -> result.success(areNotificationsEnabled())
+                    "isBatteryUnrestricted" -> result.success(isBatteryUnrestricted())
+                    "completeOnboarding" -> {
+                        Prefs(activity).onboardingDone = true
                         result.success(true)
                     }
                     "hasUsageAccess" -> result.success(UsageAccess.has(activity))
@@ -162,6 +167,9 @@ class AccompanyBridge(private val activity: Activity) {
             "focus_admin_active" to Focus.isAdminActive(activity),
             "service_running" to SharingService.running,
             "has_usage_access" to UsageAccess.has(activity),
+            "notifications_enabled" to areNotificationsEnabled(),
+            "battery_unrestricted" to isBatteryUnrestricted(),
+            "onboarding_done" to prefs.onboardingDone,
             "device_name" to prefs.deviceName,
             "today" to mapOf(
                 "day" to day,
@@ -207,18 +215,49 @@ class AccompanyBridge(private val activity: Activity) {
         activity.startActivity(intent)
     }
 
-    private fun requestNotificationPermission() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        if (ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED
+    private var pendingNotificationResult: MethodChannel.Result? = null
+
+    private fun areNotificationsEnabled(): Boolean =
+        NotificationManagerCompat.from(activity).areNotificationsEnabled()
+
+    private fun isBatteryUnrestricted(): Boolean {
+        val pm = activity.getSystemService(PowerManager::class.java)
+        return pm.isIgnoringBatteryOptimizations(activity.packageName)
+    }
+
+    private fun requestNotificationPermission(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(
+                activity,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
         ) {
+            result.success(true)
             return
         }
-        ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
+        pendingNotificationResult = result
+        ActivityCompat.requestPermissions(
+            activity,
+            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+            REQ_NOTIFICATION,
+        )
+    }
+
+    /** 由 MainActivity 转交，返回 true 表示这次结果已消费。 */
+    fun onRequestPermissionsResult(requestCode: Int, grantResults: IntArray): Boolean {
+        if (requestCode != REQ_NOTIFICATION) return false
+        val pending = pendingNotificationResult ?: return false
+        pendingNotificationResult = null
+        pending.success(
+            grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED,
+        )
+        return true
     }
 
     companion object {
         const val CONTROL_CHANNEL = "accompany/control"
         const val EVENTS_CHANNEL = "accompany/events"
+        private const val REQ_NOTIFICATION = 1001
     }
 }

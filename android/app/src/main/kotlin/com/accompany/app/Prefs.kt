@@ -64,6 +64,11 @@ class Prefs(context: Context) {
         get() = prefs.getBoolean(KEY_FOCUS_STRICT, false)
         set(value) = prefs.edit().putBoolean(KEY_FOCUS_STRICT, value).apply()
 
+    /** 首次启动权限引导是否走完。 */
+    var onboardingDone: Boolean
+        get() = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
+        set(value) = prefs.edit().putBoolean(KEY_ONBOARDING_DONE, value).apply()
+
     var deviceName: String
         get() = prefs.getString(KEY_DEVICE_NAME, null) ?: defaultDeviceName()
         set(value) = prefs.edit().putString(KEY_DEVICE_NAME, value).apply()
@@ -112,6 +117,7 @@ class Prefs(context: Context) {
         private const val KEY_STRICT_FOCUS = "strict_focus_allowed"
         private const val KEY_FOCUS_END = "focus_end_at"
         private const val KEY_FOCUS_STRICT = "focus_strict_active"
+        private const val KEY_ONBOARDING_DONE = "onboarding_done"
         private const val KEY_DEVICE_NAME = "device_name"
         private const val KEY_PARTNER_ONLINE = "partner_online"
 
