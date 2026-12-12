@@ -22,6 +22,9 @@ class SettingsTab extends StatelessWidget {
     required this.onActivateAdmin,
     required this.onStartFocus,
     required this.onEndFocus,
+    required this.usageAccess,
+    required this.notificationsEnabled,
+    required this.batteryUnrestricted,
   });
 
   final Map<String, dynamic> status;
@@ -40,6 +43,9 @@ class SettingsTab extends StatelessWidget {
   final Future<void> Function() onActivateAdmin;
   final Future<void> Function(int, bool) onStartFocus;
   final Future<void> Function() onEndFocus;
+  final bool usageAccess;
+  final bool notificationsEnabled;
+  final bool batteryUnrestricted;
 
   @override
   Widget build(BuildContext context) {
@@ -68,6 +74,8 @@ class SettingsTab extends StatelessWidget {
             ],
           ),
         ),
+        const SizedBox(height: 14),
+        _permissionCard(context),
         const SizedBox(height: 14),
         _focusCard(context, scheme),
         const SizedBox(height: 14),
@@ -144,6 +152,69 @@ class SettingsTab extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _permissionCard(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SectionCard(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Column(
+        children: [
+          _permissionRow(
+            context,
+            icon: Icons.query_stats,
+            title: '使用情况访问',
+            ok: usageAccess,
+            onTap: NativeBridge.openUsageAccess,
+          ),
+          Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.4)),
+          _permissionRow(
+            context,
+            icon: Icons.notifications_none,
+            title: '通知提醒',
+            ok: notificationsEnabled,
+            onTap: NativeBridge.openNotificationSettings,
+          ),
+          Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.4)),
+          _permissionRow(
+            context,
+            icon: Icons.battery_saver_outlined,
+            title: '后台运行',
+            ok: batteryUnrestricted,
+            onTap: NativeBridge.openBatterySettings,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _permissionRow(
+    BuildContext context, {
+    required IconData icon,
+    required String title,
+    required bool ok,
+    required VoidCallback onTap,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return ListTile(
+      leading: Icon(icon),
+      title: Text(title),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            ok ? '已开启' : '未开启',
+            style: TextStyle(
+              color: ok ? Colors.green : scheme.error,
+              fontSize: 12.5,
+            ),
+          ),
+          const SizedBox(width: 4),
+          Icon(Icons.chevron_right, size: 20, color: scheme.outline),
+        ],
+      ),
+      onTap: onTap,
     );
   }
 

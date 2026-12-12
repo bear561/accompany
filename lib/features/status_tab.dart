@@ -3,11 +3,20 @@ import 'package:flutter/material.dart';
 import '../core/format.dart';
 
 class StatusTab extends StatelessWidget {
-  const StatusTab({super.key, required this.me, required this.today, this.error});
+  const StatusTab({
+    super.key,
+    required this.me,
+    required this.today,
+    this.error,
+    this.notificationsEnabled = true,
+    this.onFixPermissions,
+  });
 
   final Map<String, dynamic>? me;
   final Map<String, dynamic>? today;
   final String? error;
+  final bool notificationsEnabled;
+  final VoidCallback? onFixPermissions;
 
   static Map<String, dynamic>? _map(dynamic value) =>
       value is Map ? Map<String, dynamic>.from(value) : null;
@@ -20,6 +29,35 @@ class StatusTab extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
       children: [
         if (error != null) _ErrorBanner(code: error!),
+        if (!notificationsEnabled)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+            decoration: BoxDecoration(
+              color: Colors.amber.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.notifications_off_outlined,
+                  size: 16,
+                  color: Colors.amber.shade900,
+                ),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    '通知权限未开启，收不到上线和消息提醒',
+                    style: TextStyle(fontSize: 12.5),
+                  ),
+                ),
+                TextButton(
+                  onPressed: onFixPermissions,
+                  child: const Text('去开启'),
+                ),
+              ],
+            ),
+          ),
         if (me == null)
           const Padding(
             padding: EdgeInsets.only(top: 80),

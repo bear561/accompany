@@ -19,7 +19,7 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   late final ApiClient _api;
   Map<String, dynamic>? _me;
   Map<String, dynamic>? _today;
@@ -37,6 +37,9 @@ class _HomePageState extends State<HomePage> {
   bool _strictModeChoice = false;
   bool _adminActive = false;
   bool _focusBusy = false;
+  bool _usageAccess = true;
+  bool _notificationsEnabled = true;
+  bool _batteryUnrestricted = true;
   final StreamController<Map<String, dynamic>> _messageBus =
       StreamController<Map<String, dynamic>>.broadcast();
 
@@ -49,6 +52,7 @@ class _HomePageState extends State<HomePage> {
     );
     _sharing = widget.status['sharing_enabled'] == true;
     _strictFocusAllowed = widget.status['strict_focus_allowed'] == true;
+    WidgetsBinding.instance.addObserver(this);
     _refresh();
     _timer = Timer.periodic(const Duration(seconds: 5), (_) => _refresh());
     _events = NativeBridge.events.listen(_onEvent);
@@ -56,10 +60,16 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _events?.cancel();
     _messageBus.close();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
   }
 
   void _onEvent(Map<String, dynamic> event) {
@@ -95,6 +105,9 @@ class _HomePageState extends State<HomePage> {
       final sessions = await _api.partnerSessions(limit: 30);
       final focus = await _api.focus();
       final adminActive = await NativeBridge.isAdminActive();
+      final usageAccess = await NativeBridge.hasUsageAccess();
+      final notificationsEnabled = await NativeBridge.areNotificationsEnabled();
+      final batteryUnrestricted = await NativeBridge.isBatteryUnrestricted();
       if (!mounted) return;
       setState(() {
         _me = me;
@@ -106,6 +119,9 @@ class _HomePageState extends State<HomePage> {
         _sharing = me['device']?['sharing_enabled'] == true;
         _focusAllowed = me['device']?['focus_allowed'] == true;
         _adminActive = adminActive;
+        _usageAccess = usageAccess;
+        _notificationsEnabled = notificationsEnabled;
+        _batteryUnrestricted = batteryUnrestricted;
         _error = null;
       });
     } catch (e) {
@@ -217,7 +233,13 @@ class _HomePageState extends State<HomePage> {
         child: IndexedStack(
           index: _index,
           children: [
-            StatusTab(me: _me, today: _today, error: _error),
+            StatusTab(
+              me: _me,
+              today: _today,
+              error: _error,
+              notificationsEnabled: _notificationsEnabled,
+              onFixPermissions: () => setState(() => _index = 3),
+            ),
             ChatTab(
               api: _api,
               selfDeviceId: widget.status['device_id']?.toString(),
@@ -242,6 +264,9 @@ class _HomePageState extends State<HomePage> {
               onActivateAdmin: _activateAdmin,
               onStartFocus: (minutes, strict) => _startFocus(minutes, strict: strict),
               onEndFocus: _endFocus,
+              usageAccess: _usageAccess,
+              notificationsEnabled: _notificationsEnabled,
+              batteryUnrestricted: _batteryUnrestricted,
             ),
           ],
         ),

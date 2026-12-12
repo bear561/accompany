@@ -116,7 +116,8 @@ class SectionCard extends StatelessWidget {
           ),
         ],
       ),
-      child: child,
+      // ListTile / SwitchListTile 需要自己下方的 Material 才能正确画水波纹。
+      child: Material(type: MaterialType.transparency, child: child),
     );
   }
 }
