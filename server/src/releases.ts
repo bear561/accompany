@@ -2,7 +2,14 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 
-export type ApkEntry = { file: string; size: number; sha256: string };
+export type ApkEntry = {
+  file: string;
+  size: number;
+  sha256: string;
+  // Flutter 的 --split-per-abi 会编码成 versionCode*1000 + ABI 序号，
+  // 客户端比较的是安装包里真实的 versionCode，所以按 ABI 单独存。
+  version_code?: number;
+};
 
 export type ReleaseManifest = {
   version_code: number;

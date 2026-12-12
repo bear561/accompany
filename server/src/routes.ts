@@ -86,7 +86,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const picked = manifest ? pickApk(manifest, abi) : null;
     if (!manifest || !picked) return reply.code(404).send({ error: 'no_release' });
     return {
-      version_code: manifest.version_code,
+      version_code: picked.entry.version_code ?? manifest.version_code,
       version_name: manifest.version_name,
       notes: manifest.notes ?? '',
       published_at: manifest.published_at ?? 0,

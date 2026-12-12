@@ -29,6 +29,9 @@ $abis = [ordered]@{
     'x86_64'      = 'app-x86_64-release.apk'
 }
 
+# Flutter 分包 APK 的 versionCode = 构建号 * 1000 + ABI 序号。
+$abiCodes = @{ 'armeabi-v7a' = 1; 'arm64-v8a' = 2; 'x86_64' = 4 }
+
 New-Item -ItemType Directory -Force $releaseDir | Out-Null
 
 $apks = [ordered]@{}
@@ -41,9 +44,10 @@ foreach ($abi in $abis.Keys) {
     Copy-Item $src (Join-Path $releaseDir $name) -Force
     $file = Get-Item $src
     $apks[$abi] = [ordered]@{
-        file   = $name
-        size   = $file.Length
-        sha256 = (Get-FileHash $src -Algorithm SHA256).Hash.ToLowerInvariant()
+        file         = $name
+        version_code = ($VersionCode * 1000 + $abiCodes[$abi])
+        size         = $file.Length
+        sha256       = (Get-FileHash $src -Algorithm SHA256).Hash.ToLowerInvariant()
     }
     Write-Host ("{0,-12} {1,10:N0} bytes  {2}" -f $abi, $file.Length, $apks[$abi].sha256)
 }

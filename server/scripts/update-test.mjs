@@ -51,7 +51,7 @@ async function main() {
       notes: 'test release',
       published_at: 1765500000000,
       apks: {
-        'arm64-v8a': { file: apkName, size: apkBytes.length, sha256 },
+        'arm64-v8a': { file: apkName, version_code: 7002, size: apkBytes.length, sha256 },
       },
     }),
   );
@@ -74,7 +74,7 @@ async function main() {
     const version = await fetch(`${BASE}/v1/version?abi=arm64-v8a`);
     assert(version.ok, 'version endpoint returns 200');
     const body = await version.json();
-    assert(body.version_code === 7, 'version_code is returned');
+    assert(body.version_code === 7002, 'per-abi version_code is returned');
     assert(body.apk.url === `/releases/${apkName}`, 'apk url is relative to server');
     assert(body.apk.sha256 === sha256, 'sha256 is returned');
 
