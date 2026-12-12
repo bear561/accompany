@@ -154,6 +154,44 @@ class SyncClient(private val prefs: Prefs, private val listener: Listener) {
         })
     }
 
+    fun fetchMessages(after: Long, limit: Int = 100, callback: (List<JSONObject>) -> Unit) {
+        val token = prefs.token
+        if (token.isNullOrBlank()) {
+            callback(emptyList())
+            return
+        }
+        val request = Request.Builder()
+            .url("${prefs.serverUrl.trimEnd('/')}/v1/messages?after=$after&limit=$limit")
+            .header("Authorization", "Bearer $token")
+            .get()
+            .build()
+        http.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                main.post { callback(emptyList()) }
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                val messages = try {
+                    response.body?.string()?.let { body ->
+                        val array = JSONObject(body).optJSONArray("messages")
+                        buildList {
+                            if (array != null) {
+                                for (i in 0 until array.length()) {
+                                    array.optJSONObject(i)?.let { add(it) }
+                                }
+                            }
+                        }
+                    } ?: emptyList()
+                } catch (_: Exception) {
+                    emptyList()
+                } finally {
+                    response.close()
+                }
+                main.post { callback(messages) }
+            }
+        })
+    }
+
     fun setSharing(enabled: Boolean, callback: (Boolean) -> Unit = {}) {
         val token = prefs.token
         if (token.isNullOrBlank()) {

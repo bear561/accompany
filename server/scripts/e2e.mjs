@@ -155,6 +155,18 @@ async function main() {
     assert.equal(presence.sharing_enabled, true);
   });
 
+  await step('reconnect carries partner presence in hello', async () => {
+    wsA.close();
+    wsA = await connect(a.token);
+    attachInbox(wsA);
+    openSockets.push(wsA);
+    const hello = await waitFor(wsA, 'hello');
+    assert.equal(hello.partner.name, 'Phone B');
+    assert.equal(hello.partner.sharing_enabled, true);
+    assert.equal(hello.partner_presence.online, 1);
+    assert.equal(hello.partner_presence.foreground_label, '微信');
+  });
+
   const usagePayload = {
     presence: { online: true, screen_on: true, foreground_pkg: 'com.tencent.mm', foreground_label: '微信', battery: 79 },
     usage_daily: [
@@ -204,6 +216,15 @@ async function main() {
     assert.equal(today.json.partner.sharing_enabled, false);
     assert.deepEqual(today.json.usage, []);
     assert.equal(today.json.presence, null);
+  });
+
+  await step('paused partner shows null presence in hello', async () => {
+    wsB.close();
+    wsB = await connect(b.token);
+    attachInbox(wsB);
+    openSockets.push(wsB);
+    const hello = await waitFor(wsB, 'hello');
+    assert.equal(hello.partner_presence, null);
   });
 
   await step('resuming restores it', async () => {

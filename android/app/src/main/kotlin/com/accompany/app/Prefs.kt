@@ -85,10 +85,33 @@ class Prefs(context: Context) {
             else prefs.edit().putBoolean(KEY_PARTNER_ONLINE, value).apply()
         }
 
+    /** 最后已读消息的 created_at；-1 表示尚未初始化。 */
+    var lastReadAt: Long
+        get() = prefs.getLong(KEY_LAST_READ_AT, -1L)
+        set(value) = prefs.edit().putLong(KEY_LAST_READ_AT, value).apply()
+
+    var lastSeenAt: Long
+        get() = prefs.getLong(KEY_LAST_SEEN_AT, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_SEEN_AT, value).apply()
+
+    var unreadCount: Int
+        get() = prefs.getInt(KEY_UNREAD_COUNT, 0)
+        set(value) = prefs.edit().putInt(KEY_UNREAD_COUNT, value).apply()
+
+    /** 最近 3 条对方消息的 JSON 数组，用于重建通知。 */
+    var recentMessagesJson: String?
+        get() = prefs.getString(KEY_RECENT_MESSAGES, null)
+        set(value) = prefs.edit().putString(KEY_RECENT_MESSAGES, value).apply()
+
+    var partnerName: String?
+        get() = prefs.getString(KEY_PARTNER_NAME, null)
+        set(value) = prefs.edit().putString(KEY_PARTNER_NAME, value).apply()
+
     val isPaired: Boolean
         get() = !token.isNullOrBlank() && !pairId.isNullOrBlank()
 
     fun savePairing(token: String, deviceId: String, pairId: String) {
+        clearChatState()
         prefs.edit()
             .putString(KEY_TOKEN, token)
             .putString(KEY_DEVICE_ID, deviceId)
@@ -99,11 +122,22 @@ class Prefs(context: Context) {
     }
 
     fun clearPairing() {
+        clearChatState()
         prefs.edit()
             .remove(KEY_TOKEN)
             .remove(KEY_DEVICE_ID)
             .remove(KEY_PAIR_ID)
             .remove(KEY_PARTNER_ONLINE)
+            .apply()
+    }
+
+    fun clearChatState() {
+        prefs.edit()
+            .putLong(KEY_LAST_READ_AT, -1L)
+            .putLong(KEY_LAST_SEEN_AT, 0L)
+            .putInt(KEY_UNREAD_COUNT, 0)
+            .remove(KEY_RECENT_MESSAGES)
+            .remove(KEY_PARTNER_NAME)
             .apply()
     }
 
@@ -126,6 +160,11 @@ class Prefs(context: Context) {
         private const val KEY_UPDATE_CHECK_AT = "last_update_check_at"
         private const val KEY_DEVICE_NAME = "device_name"
         private const val KEY_PARTNER_ONLINE = "partner_online"
+        private const val KEY_LAST_READ_AT = "last_read_at"
+        private const val KEY_LAST_SEEN_AT = "last_seen_at"
+        private const val KEY_UNREAD_COUNT = "unread_count"
+        private const val KEY_RECENT_MESSAGES = "recent_messages"
+        private const val KEY_PARTNER_NAME = "partner_name"
 
         /** 配合 `adb reverse tcp:8787 tcp:8787` 做真机调试；生产环境填 https 域名。 */
         const val DEFAULT_SERVER_URL = "http://127.0.0.1:8787"

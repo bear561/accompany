@@ -10,6 +10,8 @@ class StatusTab extends StatelessWidget {
     this.error,
     this.notificationsEnabled = true,
     this.onFixPermissions,
+    this.chatNotificationsWeak = false,
+    this.onFixChatNotifications,
   });
 
   final Map<String, dynamic>? me;
@@ -17,6 +19,8 @@ class StatusTab extends StatelessWidget {
   final String? error;
   final bool notificationsEnabled;
   final VoidCallback? onFixPermissions;
+  final bool chatNotificationsWeak;
+  final VoidCallback? onFixChatNotifications;
 
   static Map<String, dynamic>? _map(dynamic value) =>
       value is Map ? Map<String, dynamic>.from(value) : null;
@@ -54,6 +58,35 @@ class StatusTab extends StatelessWidget {
                 TextButton(
                   onPressed: onFixPermissions,
                   child: const Text('去开启'),
+                ),
+              ],
+            ),
+          ),
+        if (notificationsEnabled && chatNotificationsWeak)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+            decoration: BoxDecoration(
+              color: Colors.amber.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.notifications_paused_outlined,
+                  size: 16,
+                  color: Colors.amber.shade900,
+                ),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    '聊天通知被系统设为静音，可能收不到提醒',
+                    style: TextStyle(fontSize: 12.5),
+                  ),
+                ),
+                TextButton(
+                  onPressed: onFixChatNotifications,
+                  child: const Text('去调整'),
                 ),
               ],
             ),

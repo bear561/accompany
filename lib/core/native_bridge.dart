@@ -58,6 +58,30 @@ class NativeBridge {
   static Future<bool> areNotificationsEnabled() async =>
       await _control.invokeMethod<bool>('areNotificationsEnabled') ?? false;
 
+  static Future<void> setChatVisible(bool visible) =>
+      _control.invokeMethod('setChatVisible', {'visible': visible});
+
+  static Future<void> markChatRead({required int until}) =>
+      _control.invokeMethod('markChatRead', {'until': until});
+
+  static Future<int> unreadCount() async =>
+      await _control.invokeMethod<int>('getUnread') ?? 0;
+
+  static Future<Map<String, dynamic>> notificationStatus() async {
+    final raw = await _control
+        .invokeMethod<Map<dynamic, dynamic>>('getNotificationStatus');
+    return Map<String, dynamic>.from(raw ?? const {});
+  }
+
+  static Future<void> openChannelSettings(String channelId) =>
+      _control.invokeMethod('openChannelSettings', {'channelId': channelId});
+
+  static Future<void> sendTestNotification() =>
+      _control.invokeMethod('testNotification');
+
+  static Future<String?> consumePendingTab() async =>
+      await _control.invokeMethod<String>('consumePendingTab');
+
   static Future<bool> isBatteryUnrestricted() async =>
       await _control.invokeMethod<bool>('isBatteryUnrestricted') ?? false;
 

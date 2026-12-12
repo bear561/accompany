@@ -40,7 +40,8 @@ class AccompanyBridge(private val activity: Activity) {
                         }
                     }
                     "clearPairing" -> {
-                        Prefs(activity).clearPairing()
+                        SharingService.clearChat(activity)
+                        ChatVisibility.visible = false
                         SharingService.stop(activity)
                         result.success(true)
                     }
@@ -80,8 +81,31 @@ class AccompanyBridge(private val activity: Activity) {
                         openNotificationSettings()
                         result.success(true)
                     }
+                    "openChannelSettings" -> {
+                        openChannelSettings(call.argument<String>("channelId"))
+                        result.success(true)
+                    }
+                    "getNotificationStatus" -> result.success(NotificationHelper.channelStatus(activity))
+                    "testNotification" -> {
+                        NotificationHelper.createChannels(activity)
+                        NotificationHelper.notifyTest(activity, NotificationHelper.chatIntent(activity))
+                        result.success(true)
+                    }
                     "requestNotificationPermission" -> requestNotificationPermission(result)
                     "areNotificationsEnabled" -> result.success(areNotificationsEnabled())
+                    "setChatVisible" -> {
+                        ChatVisibility.visible = call.argument<Boolean>("visible") ?: false
+                        result.success(true)
+                    }
+                    "markChatRead" -> {
+                        SharingService.markChatRead(
+                            activity,
+                            call.argument<Number>("until")?.toLong() ?: 0L,
+                        )
+                        result.success(true)
+                    }
+                    "getUnread" -> result.success(Prefs(activity).unreadCount)
+                    "consumePendingTab" -> result.success(PendingNavigation.consume())
                     "isBatteryUnrestricted" -> result.success(isBatteryUnrestricted())
                     "completeOnboarding" -> {
                         Prefs(activity).onboardingDone = true
@@ -194,6 +218,7 @@ class AccompanyBridge(private val activity: Activity) {
             "service_running" to SharingService.running,
             "has_usage_access" to UsageAccess.has(activity),
             "notifications_enabled" to areNotificationsEnabled(),
+            "unread_count" to prefs.unreadCount,
             "battery_unrestricted" to isBatteryUnrestricted(),
             "onboarding_done" to prefs.onboardingDone,
             "device_name" to prefs.deviceName,
@@ -239,6 +264,22 @@ class AccompanyBridge(private val activity: Activity) {
                 .setData(Uri.parse("package:${activity.packageName}"))
         }
         activity.startActivity(intent)
+    }
+
+    private fun openChannelSettings(channelId: String?) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !channelId.isNullOrBlank()) {
+            try {
+                activity.startActivity(
+                    Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+                        .putExtra(Settings.EXTRA_CHANNEL_ID, channelId),
+                )
+                return
+            } catch (_: Exception) {
+                // 部分 ROM 没有渠道设置页，退回应用通知设置。
+            }
+        }
+        openNotificationSettings()
     }
 
     private var pendingNotificationResult: MethodChannel.Result? = null

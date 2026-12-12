@@ -27,6 +27,9 @@ class SettingsTab extends StatelessWidget {
     required this.batteryUnrestricted,
     required this.appVersion,
     required this.onCheckUpdate,
+    this.notificationStatus = const {},
+    this.onTestNotification,
+    this.onOpenChannelSettings,
   });
 
   final Map<String, dynamic> status;
@@ -50,6 +53,9 @@ class SettingsTab extends StatelessWidget {
   final bool batteryUnrestricted;
   final String appVersion;
   final Future<void> Function() onCheckUpdate;
+  final Map<String, dynamic> notificationStatus;
+  final VoidCallback? onTestNotification;
+  final ValueChanged<String>? onOpenChannelSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -80,6 +86,10 @@ class SettingsTab extends StatelessWidget {
         ),
         const SizedBox(height: 14),
         _permissionCard(context),
+        if (onTestNotification != null) ...[
+          const SizedBox(height: 14),
+          _notificationCard(context),
+        ],
         const SizedBox(height: 14),
         SectionCard(
           padding: const EdgeInsets.symmetric(vertical: 4),
@@ -201,6 +211,50 @@ class SettingsTab extends StatelessWidget {
             title: '后台运行',
             ok: batteryUnrestricted,
             onTap: NativeBridge.openBatterySettings,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _notificationCard(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SectionCard(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Column(
+        children: [
+          ListTile(
+            leading: const Icon(Icons.chat_bubble_outline),
+            title: const Text('聊天消息'),
+            subtitle: Text(
+              importanceLabel(notificationStatus['chat']),
+              style: TextStyle(color: scheme.outline, fontSize: 12.5),
+            ),
+            trailing: const Icon(Icons.chevron_right, size: 20),
+            onTap: onOpenChannelSettings == null
+                ? null
+                : () => onOpenChannelSettings!('chat_v2'),
+          ),
+          Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.4)),
+          ListTile(
+            leading: const Icon(Icons.person_outline),
+            title: const Text('上线提醒'),
+            subtitle: Text(
+              importanceLabel(notificationStatus['presence_online']),
+              style: TextStyle(color: scheme.outline, fontSize: 12.5),
+            ),
+            trailing: const Icon(Icons.chevron_right, size: 20),
+            onTap: onOpenChannelSettings == null
+                ? null
+                : () => onOpenChannelSettings!('presence_online_v2'),
+          ),
+          Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.4)),
+          ListTile(
+            leading: const Icon(Icons.notification_add_outlined),
+            title: const Text('发送测试通知'),
+            subtitle: const Text('确认响铃、震动和点击跳转都正常'),
+            trailing: const Icon(Icons.chevron_right, size: 20),
+            onTap: onTestNotification,
           ),
         ],
       ),
@@ -381,4 +435,12 @@ class SettingsTab extends StatelessWidget {
     );
     if (confirmed == true) await onUnpair();
   }
+}
+
+String importanceLabel(dynamic channel) {
+  final importance = channel is Map ? (channel['importance'] as num?)?.toInt() : null;
+  if (importance == null) return '未知';
+  if (importance >= 4) return '强提醒（响铃+震动+横幅）';
+  if (importance == 3) return '普通提醒（可能没有横幅）';
+  return '已静音或关闭';
 }

@@ -45,6 +45,9 @@ class SharingService : Service(), SyncClient.Listener {
     private var focusEndAt = 0L
     private var focusStrict = false
     private var strictUnlockedAt = 0L
+    @Volatile private var catchUpInFlight = false
+    @Volatile private var lastCatchUpAt = 0L
+    @Volatile private var pendingOfflineNotify: Runnable? = null
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -87,6 +90,7 @@ class SharingService : Service(), SyncClient.Listener {
         if (prefs.isPaired) sync.connect()
         handler.post(tick)
         restoreFocus()
+        restoreChatNotification()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -116,6 +120,7 @@ class SharingService : Service(), SyncClient.Listener {
 
     override fun onDestroy() {
         running = false
+        cancelPendingOffline()
         try { unregisterReceiver(batteryReceiver) } catch (_: Exception) { /* not registered */ }
         handler.removeCallbacksAndMessages(null)
         handler.post { collector.flush() }
@@ -321,15 +326,32 @@ class SharingService : Service(), SyncClient.Listener {
     }
 
     override fun onMessage(type: String, payload: JSONObject?) {
-        AppEvents.emit(type, payload?.toMap() ?: emptyMap())
         when (type) {
-            "presence" -> handlePartnerPresence(payload)
+            "hello" -> {
+                handleHello(payload)
+                AppEvents.emit(type, payload?.toMap() ?: emptyMap())
+            }
             "message" -> handlePartnerMessage(payload)
-            "focus" -> handleFocus(payload)
+            "presence" -> {
+                handlePartnerPresence(payload)
+                AppEvents.emit(type, payload?.toMap() ?: emptyMap())
+            }
+            "focus" -> {
+                handleFocus(payload)
+                AppEvents.emit(type, payload?.toMap() ?: emptyMap())
+            }
             "unpaired" -> {
-                prefs.clearPairing()
+                synchronized(chatStateLock) {
+                    prefs.clearPairing()
+                    chatNotifyDeduper.reset()
+                }
+                ChatVisibility.visible = false
+                NotificationHelper.cancelChat(this)
+                NotificationHelper.cancelPartnerEvents(this)
+                AppEvents.emit(type, payload?.toMap() ?: emptyMap())
                 handler.post { stopSelf() }
             }
+            else -> AppEvents.emit(type, payload?.toMap() ?: emptyMap())
         }
     }
 
@@ -481,16 +503,184 @@ class SharingService : Service(), SyncClient.Listener {
     private fun clock(ts: Long): String =
         java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ts))
 
+    private fun handleHello(payload: JSONObject?) {
+        payload ?: return
+        synchronized(chatStateLock) {
+            val name = payload.optJSONObject("partner")
+                ?.optString("name")
+                ?.takeIf { it.isNotBlank() }
+            if (name != null) prefs.partnerName = name
+
+            val presence = payload.optJSONObject("partner_presence")
+            if (presence != null) {
+                prefs.lastPartnerOnline = presence.optInt("online", 0) == 1
+            }
+
+            if (prefs.lastReadAt < 0) {
+                prefs.lastReadAt = payload.optLong("server_ts", System.currentTimeMillis())
+            }
+        }
+        catchUpMessages()
+    }
+
     private fun handlePartnerMessage(payload: JSONObject?) {
         payload ?: return
         val text = payload.optString("text").takeIf { it.isNotBlank() } ?: return
-        val open = PendingIntent.getActivity(
-            this,
-            14,
-            Intent(this, MainActivity::class.java),
-            PENDING_FLAGS,
-        )
-        NotificationHelper.notifyMessage(this, payload.optString("name").takeIf { it.isNotBlank() }, text, open)
+        val id = payload.optString("id")
+        val at = payload.optLong("created_at", System.currentTimeMillis())
+        val sender = payload.optString("sender_device_id")
+        var unread = 0
+
+        synchronized(chatStateLock) {
+            val name = payload.optString("name").takeIf { it.isNotBlank() }
+                ?: prefs.partnerName?.takeIf { it.isNotBlank() }
+                ?: "TA"
+            prefs.partnerName = name
+            prefs.lastSeenAt = maxOf(prefs.lastSeenAt, at)
+            unread = prefs.unreadCount
+
+            if (sender.isNotEmpty() && sender == prefs.deviceId) {
+                // 自己发的消息不计未读。
+            } else if (ChatVisibility.visible) {
+                prefs.lastReadAt = maxOf(prefs.lastReadAt, at)
+                prefs.unreadCount = 0
+                prefs.recentMessagesJson = null
+                chatNotifyDeduper.reset()
+                NotificationHelper.cancelChat(this)
+                unread = 0
+            } else {
+                val lines = readRecentMessages().toMutableList()
+                lines.add(JSONObject().put("id", id).put("text", text).put("created_at", at))
+                writeRecentMessages(lines)
+                prefs.unreadCount = minOf(prefs.unreadCount + 1, 99)
+                unread = prefs.unreadCount
+                if (chatNotifyDeduper.shouldNotify(unread, id)) {
+                    NotificationHelper.notifyMessages(
+                        this,
+                        name,
+                        readRecentMessages().map {
+                            NotificationHelper.ChatLine(
+                                it.optString("text"),
+                                it.optLong("created_at"),
+                            )
+                        },
+                        unread,
+                        NotificationHelper.chatIntent(this),
+                    )
+                }
+            }
+        }
+
+        AppEvents.emit("message", payload.toMap() + ("unread" to unread))
+    }
+
+    private fun readRecentMessages(): List<JSONObject> {
+        val raw = prefs.recentMessagesJson ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.let { add(it) }
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun writeRecentMessages(lines: List<JSONObject>) {
+        val arr = JSONArray()
+        for (line in lines.takeLast(3)) arr.put(line)
+        prefs.recentMessagesJson = arr.toString()
+    }
+
+    private fun catchUpMessages() {
+        val lastRead = synchronized(chatStateLock) {
+            if (prefs.lastReadAt < 0) return
+            if (catchUpInFlight) return
+            val now = System.currentTimeMillis()
+            if (now - lastCatchUpAt < 10_000L) return
+            catchUpInFlight = true
+            lastCatchUpAt = now
+            prefs.lastReadAt
+        }
+        sync.fetchMessages(lastRead) { messages ->
+            handler.post {
+                synchronized(chatStateLock) {
+                    catchUpInFlight = false
+                }
+                applyCatchUp(messages)
+            }
+        }
+    }
+
+    private fun applyCatchUp(messages: List<JSONObject>) {
+        synchronized(chatStateLock) {
+            val lastRead = prefs.lastReadAt
+            val partnerMessages = messages
+                .filter { it.optString("sender_device_id") != prefs.deviceId }
+                .filter { it.optLong("created_at", 0L) > lastRead }
+                .distinctBy { it.optString("id") }
+                .sortedBy { it.optLong("created_at", 0L) }
+
+            if (partnerMessages.isEmpty()) {
+                if (prefs.unreadCount == 0) NotificationHelper.cancelChat(this)
+                return
+            }
+
+            val maxAt = partnerMessages.maxOf { it.optLong("created_at", 0L) }
+            prefs.lastSeenAt = maxOf(prefs.lastSeenAt, maxAt)
+
+            if (ChatVisibility.visible) {
+                prefs.lastReadAt = maxOf(prefs.lastReadAt, maxAt)
+                prefs.unreadCount = 0
+                prefs.recentMessagesJson = null
+                chatNotifyDeduper.reset()
+                NotificationHelper.cancelChat(this)
+                return
+            }
+
+            val count = minOf(partnerMessages.size, 99)
+            val lines = partnerMessages.takeLast(3).map {
+                JSONObject()
+                    .put("id", it.optString("id"))
+                    .put("text", it.optString("text"))
+                    .put("created_at", it.optLong("created_at", 0L))
+            }
+            writeRecentMessages(lines)
+            prefs.unreadCount = count
+
+            val latestId = partnerMessages.last().optString("id")
+            if (!chatNotifyDeduper.shouldNotify(count, latestId)) return
+            NotificationHelper.notifyMessages(
+                this,
+                prefs.partnerName,
+                lines.map {
+                    NotificationHelper.ChatLine(it.optString("text"), it.optLong("created_at"))
+                },
+                count,
+                NotificationHelper.chatIntent(this),
+            )
+        }
+    }
+
+    private fun restoreChatNotification() {
+        synchronized(chatStateLock) {
+            if (prefs.unreadCount <= 0 || ChatVisibility.visible) return
+            val lines = readRecentMessages()
+            if (lines.isEmpty()) return
+            chatNotifyDeduper.remember(prefs.unreadCount, lines.last().optString("id"))
+            NotificationHelper.notifyMessages(
+                this,
+                prefs.partnerName,
+                lines.map {
+                    NotificationHelper.ChatLine(it.optString("text"), it.optLong("created_at"))
+                },
+                prefs.unreadCount,
+                NotificationHelper.chatIntent(this),
+                silent = true,
+            )
+        }
     }
 
     private fun handlePartnerPresence(payload: JSONObject?) {
@@ -501,9 +691,53 @@ class SharingService : Service(), SyncClient.Listener {
         if (!fresh) return
 
         val online = payload.optInt("online", 0) == 1
-        if (prefs.lastPartnerOnline == online) return
-        prefs.lastPartnerOnline = online
-        NotificationHelper.notifyPartnerEvent(this, online, payload.optString("name").takeIf { it.isNotBlank() })
+        val name = synchronized(chatStateLock) {
+            if (prefs.lastPartnerOnline == online) return
+            prefs.lastPartnerOnline = online
+            val next = payload.optString("name").takeIf { it.isNotBlank() }
+                ?: prefs.partnerName?.takeIf { it.isNotBlank() }
+                ?: "TA"
+            prefs.partnerName = next
+            next
+        }
+
+        if (online) {
+            cancelPendingOffline()
+            if (AppVisibility.foreground) {
+                AppEvents.emit("partner_online", mapOf("name" to name))
+            } else {
+                NotificationHelper.notifyPartnerEvent(
+                    this,
+                    true,
+                    name,
+                    NotificationHelper.statusIntent(this),
+                )
+            }
+        } else if (!AppVisibility.foreground) {
+            scheduleOfflineNotification(name)
+        }
+    }
+
+    private fun scheduleOfflineNotification(name: String) {
+        cancelPendingOffline()
+        val runnable = Runnable {
+            pendingOfflineNotify = null
+            if (prefs.lastPartnerOnline == false && !AppVisibility.foreground) {
+                NotificationHelper.notifyPartnerEvent(
+                    this,
+                    false,
+                    name,
+                    NotificationHelper.statusIntent(this),
+                )
+            }
+        }
+        pendingOfflineNotify = runnable
+        handler.postDelayed(runnable, 15_000L)
+    }
+
+    private fun cancelPendingOffline() {
+        pendingOfflineNotify?.let { handler.removeCallbacks(it) }
+        pendingOfflineNotify = null
     }
 
     private fun versionName(): String? = try {
@@ -521,6 +755,8 @@ class SharingService : Service(), SyncClient.Listener {
         private const val FRESH_EVENT_MS = 60_000L
         private const val STRICT_GRACE_MS = 8_000L
         private const val PENDING_FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        private val chatStateLock = Any()
+        private val chatNotifyDeduper = ChatNotifyDeduper()
 
         const val ACTION_START = "com.accompany.app.action.START"
         const val ACTION_PAUSE = "com.accompany.app.action.PAUSE"
@@ -535,6 +771,27 @@ class SharingService : Service(), SyncClient.Listener {
         fun start(context: Context) {
             val intent = Intent(context, SharingService::class.java).setAction(ACTION_START)
             ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun clearChat(context: Context) {
+            synchronized(chatStateLock) {
+                Prefs(context).clearPairing()
+                chatNotifyDeduper.reset()
+                NotificationHelper.cancelChat(context)
+                NotificationHelper.cancelPartnerEvents(context)
+            }
+        }
+
+        fun markChatRead(context: Context, until: Long) {
+            if (!AppVisibility.foreground) return
+            synchronized(chatStateLock) {
+                val prefs = Prefs(context)
+                if (until > 0) prefs.lastReadAt = maxOf(prefs.lastReadAt, until)
+                prefs.unreadCount = 0
+                prefs.recentMessagesJson = null
+                chatNotifyDeduper.reset()
+                NotificationHelper.cancelChat(context)
+            }
         }
 
         fun stop(context: Context) {

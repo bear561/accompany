@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../core/api_client.dart';
 import '../core/format.dart';
+import '../core/presence.dart';
 
 class ChatTab extends StatefulWidget {
   const ChatTab({
@@ -12,12 +13,22 @@ class ChatTab extends StatefulWidget {
     required this.selfDeviceId,
     required this.messageStream,
     this.partnerName,
+    this.active = true,
+    this.presence,
+    this.partnerSharing = true,
+    this.partnerLastSeenAt,
+    this.onRead,
   });
 
   final ApiClient api;
   final String? selfDeviceId;
   final Stream<Map<String, dynamic>> messageStream;
   final String? partnerName;
+  final bool active;
+  final Map<String, dynamic>? presence;
+  final bool partnerSharing;
+  final int? partnerLastSeenAt;
+  final ValueChanged<int>? onRead;
 
   @override
   State<ChatTab> createState() => _ChatTabState();
@@ -41,6 +52,12 @@ class _ChatTabState extends State<ChatTab> {
   }
 
   @override
+  void didUpdateWidget(covariant ChatTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && !oldWidget.active) _markReadIfActive();
+  }
+
+  @override
   void dispose() {
     _sub?.cancel();
     _timer?.cancel();
@@ -61,6 +78,7 @@ class _ChatTabState extends State<ChatTab> {
         _loading = false;
       });
       _jumpToBottom();
+      _markReadIfActive();
     } catch (_) {
       if (mounted) setState(() => _loading = false);
     }
@@ -71,6 +89,20 @@ class _ChatTabState extends State<ChatTab> {
     if (id == null || _messages.any((m) => m['id'] == id)) return;
     setState(() => _messages.add(payload));
     _jumpToBottom();
+    _markReadIfActive();
+  }
+
+  void _markReadIfActive() {
+    if (!widget.active) return;
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    var maxAt = 0;
+    for (final message in _messages) {
+      final at = (message['created_at'] as num?)?.toInt() ?? 0;
+      if (at > maxAt) maxAt = at;
+    }
+    if (maxAt > 0) widget.onRead?.call(maxAt);
   }
 
   void _jumpToBottom() {
@@ -107,6 +139,7 @@ class _ChatTabState extends State<ChatTab> {
     final scheme = Theme.of(context).colorScheme;
     return Column(
       children: [
+        _presenceHeader(),
         Expanded(
           child: _loading
               ? const Center(child: CircularProgressIndicator())
@@ -166,6 +199,51 @@ class _ChatTabState extends State<ChatTab> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _presenceHeader() {
+    final scheme = Theme.of(context).colorScheme;
+    final sharing = widget.partnerSharing;
+    final online = widget.presence?['online'] == 1;
+    final screenOn = widget.presence?['screen_on'] == 1;
+    final updatedAt = (widget.presence?['updated_at'] as num?)?.toInt();
+
+    final dotColor = !sharing
+        ? Colors.orange.shade700
+        : online && screenOn
+            ? Colors.green.shade600
+            : online
+                ? Colors.amber.shade700
+                : scheme.outline;
+    final text = presenceText(
+      sharing: sharing,
+      online: online,
+      screenOn: screenOn,
+      lastSeenAt: widget.partnerLastSeenAt,
+    );
+    final detail = online && updatedAt != null ? ' · ${timeAgo(updatedAt)}更新' : '';
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 6, 18, 6),
+      child: Row(
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              '$text$detail',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, color: scheme.outline),
+            ),
+          ),
+        ],
+      ),
     );
   }
 

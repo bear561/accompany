@@ -339,6 +339,18 @@ export function listMessages(pairId: string, limit = 100, before?: number): Mess
   ).all(pairId, limit) as unknown as MessageRow[];
 }
 
+/** 增量拉取：返回 after 之后最新的 limit 条，按时间升序。 */
+export function listMessagesAfter(pairId: string, after: number, limit = 100): MessageRow[] {
+  return db.prepare(`
+    SELECT * FROM (
+      SELECT * FROM messages
+      WHERE pair_id = ? AND created_at > ?
+      ORDER BY created_at DESC
+      LIMIT ?
+    ) ORDER BY created_at ASC
+  `).all(pairId, after, limit) as unknown as MessageRow[];
+}
+
 // ---- 一起专注（自愿互锁） ----
 
 export interface FocusRow {
