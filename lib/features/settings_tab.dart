@@ -25,6 +25,8 @@ class SettingsTab extends StatelessWidget {
     required this.usageAccess,
     required this.notificationsEnabled,
     required this.batteryUnrestricted,
+    required this.appVersion,
+    required this.onCheckUpdate,
   });
 
   final Map<String, dynamic> status;
@@ -46,6 +48,8 @@ class SettingsTab extends StatelessWidget {
   final bool usageAccess;
   final bool notificationsEnabled;
   final bool batteryUnrestricted;
+  final String appVersion;
+  final Future<void> Function() onCheckUpdate;
 
   @override
   Widget build(BuildContext context) {
@@ -76,6 +80,20 @@ class SettingsTab extends StatelessWidget {
         ),
         const SizedBox(height: 14),
         _permissionCard(context),
+        const SizedBox(height: 14),
+        SectionCard(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: ListTile(
+            leading: const Icon(Icons.system_update_outlined),
+            title: const Text('检查更新', style: TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text(
+              appVersion.isEmpty ? '获取最新版本' : '当前版本 $appVersion',
+              style: TextStyle(color: scheme.outline, fontSize: 12.5),
+            ),
+            trailing: const Icon(Icons.chevron_right, size: 20),
+            onTap: onCheckUpdate,
+          ),
+        ),
         const SizedBox(height: 14),
         _focusCard(context, scheme),
         const SizedBox(height: 14),

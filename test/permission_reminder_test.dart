@@ -43,6 +43,8 @@ void main() {
           usageAccess: true,
           notificationsEnabled: false,
           batteryUnrestricted: true,
+          appVersion: '1.0.0',
+          onCheckUpdate: () async {},
         ),
       ),
     ));

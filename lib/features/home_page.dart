@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../core/api_client.dart';
 import '../core/native_bridge.dart';
+import '../core/update_info.dart';
 import 'chat_tab.dart';
 import 'settings_tab.dart';
 import 'status_tab.dart';
@@ -40,6 +41,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _usageAccess = true;
   bool _notificationsEnabled = true;
   bool _batteryUnrestricted = true;
+  String _appVersionName = '';
   final StreamController<Map<String, dynamic>> _messageBus =
       StreamController<Map<String, dynamic>>.broadcast();
 
@@ -54,6 +56,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _strictFocusAllowed = widget.status['strict_focus_allowed'] == true;
     WidgetsBinding.instance.addObserver(this);
     _refresh();
+    _maybeCheckUpdate();
     _timer = Timer.periodic(const Duration(seconds: 5), (_) => _refresh());
     _events = NativeBridge.events.listen(_onEvent);
   }
@@ -108,6 +111,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       final usageAccess = await NativeBridge.hasUsageAccess();
       final notificationsEnabled = await NativeBridge.areNotificationsEnabled();
       final batteryUnrestricted = await NativeBridge.isBatteryUnrestricted();
+      final appVersion = await NativeBridge.appVersion();
       if (!mounted) return;
       setState(() {
         _me = me;
@@ -122,6 +126,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _usageAccess = usageAccess;
         _notificationsEnabled = notificationsEnabled;
         _batteryUnrestricted = batteryUnrestricted;
+        _appVersionName = appVersion['name']?.toString() ?? '';
         _error = null;
       });
     } catch (e) {
@@ -210,6 +215,123 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _maybeCheckUpdate({bool manual = false}) async {
+    try {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final last = await NativeBridge.lastUpdateCheckAt();
+      if (!manual && now - last < const Duration(hours: 24).inMilliseconds) {
+        return;
+      }
+
+      final abi = await NativeBridge.deviceAbi();
+      final current = await NativeBridge.appVersion();
+      final json = await _api.latestVersion(abi);
+      if (json == null) {
+        if (manual) _toast('服务器上还没有发布版本');
+        return;
+      }
+      await NativeBridge.setLastUpdateCheckAt(now);
+
+      final info = UpdateInfo.fromJson(json, _api.baseUrl);
+      final currentCode = (current['code'] as num?)?.toInt() ?? 0;
+      if (!UpdateInfo.isNewer(info.versionCode, currentCode)) {
+        if (manual) _toast('已是最新版本');
+        return;
+      }
+      if (!mounted) return;
+      await _showUpdateDialog(info);
+    } catch (_) {
+      if (manual) _toast('检查更新失败，请检查网络');
+    }
+  }
+
+  void _toast(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> _showUpdateDialog(UpdateInfo info) async {
+    final wantsUpdate = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('发现新版本 ${info.versionName}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (info.notes.isNotEmpty) ...[
+              Text(info.notes),
+              const SizedBox(height: 12),
+            ],
+            Text(
+              info.sizeLabel.isEmpty ? '安装包已准备好' : '安装包 ${info.sizeLabel}',
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.outline,
+                fontSize: 12.5,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('稍后'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('更新'),
+          ),
+        ],
+      ),
+    );
+    if (wantsUpdate != true || !mounted) return;
+
+    final allowed = await NativeBridge.canInstallPackages();
+    if (!mounted) return;
+    if (!allowed) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('需要允许安装应用'),
+          content: const Text(
+            '系统会拦截安装。到打开的设置里允许「陪伴」安装未知应用，'
+            '回到 App 后再点一次更新即可。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('去设置'),
+            ),
+          ],
+        ),
+      );
+      if (go == true) await NativeBridge.openInstallSettings();
+      return;
+    }
+
+    await _downloadUpdate(info);
+  }
+
+  Future<void> _downloadUpdate(UpdateInfo info) async {
+    final fileName = info.url.split('/').last;
+    final resultFuture = showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const UpdateProgressDialog(),
+    );
+    await NativeBridge.downloadUpdate(
+      url: info.url,
+      sha256: info.sha256,
+      fileName: fileName.isEmpty ? 'update.apk' : fileName,
+    );
+    final result = await resultFuture;
+    if (result != null && mounted) _toast(result);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -267,6 +389,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               usageAccess: _usageAccess,
               notificationsEnabled: _notificationsEnabled,
               batteryUnrestricted: _batteryUnrestricted,
+              appVersion: _appVersionName,
+              onCheckUpdate: () => _maybeCheckUpdate(manual: true),
             ),
           ],
         ),
@@ -279,6 +403,88 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: '聊天'),
           NavigationDestination(icon: Icon(Icons.bar_chart), label: '使用'),
           NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: '设置'),
+        ],
+      ),
+    );
+  }
+}
+
+/// 下载进度框。由原生层通过 EventChannel 推送 update_progress / update_ready / update_failed。
+class UpdateProgressDialog extends StatefulWidget {
+  const UpdateProgressDialog({super.key});
+
+  @override
+  State<UpdateProgressDialog> createState() => _UpdateProgressDialogState();
+}
+
+class _UpdateProgressDialogState extends State<UpdateProgressDialog> {
+  StreamSubscription<Map<String, dynamic>>? _sub;
+  double? _progress;
+  bool _closed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = NativeBridge.events.listen(_onEvent);
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  void _onEvent(Map<String, dynamic> event) {
+    final type = event['type']?.toString();
+    final payload = event['payload'] is Map
+        ? Map<String, dynamic>.from(event['payload'] as Map)
+        : const <String, dynamic>{};
+
+    if (type == 'update_progress') {
+      final total = (payload['total'] as num?)?.toInt() ?? 0;
+      final received = (payload['received'] as num?)?.toInt() ?? 0;
+      if (total > 0 && mounted) {
+        setState(() => _progress = (received / total).clamp(0.0, 1.0));
+      }
+      return;
+    }
+    if (type == 'update_ready') {
+      _close('下载完成，请按系统提示安装');
+      return;
+    }
+    if (type == 'update_failed') {
+      _close(_failureText(payload['reason']?.toString()));
+    }
+  }
+
+  String _failureText(String? reason) => switch (reason) {
+        'checksum' => '安装包校验失败，已删除',
+        'install_permission' => '需要允许安装未知应用',
+        'http' => '服务器返回错误，下载失败',
+        _ => '下载失败，请稍后重试',
+      };
+
+  void _close(String message) {
+    if (_closed || !mounted) return;
+    _closed = true;
+    Navigator.of(context).pop(message);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: const Text('正在下载更新'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          LinearProgressIndicator(value: _progress),
+          const SizedBox(height: 12),
+          Text(
+            _progress == null ? '准备中…' : '${(_progress! * 100).round()}%',
+            style: TextStyle(color: scheme.outline, fontSize: 12.5),
+          ),
         ],
       ),
     );
