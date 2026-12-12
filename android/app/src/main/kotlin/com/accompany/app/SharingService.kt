@@ -48,6 +48,7 @@ class SharingService : Service(), SyncClient.Listener {
     private var catchUpInFlight = false
     private var lastCatchUpAt = 0L
     private var lastNotifiedChatSignature: String? = null
+    private var pendingOfflineNotify: Runnable? = null
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -120,6 +121,7 @@ class SharingService : Service(), SyncClient.Listener {
 
     override fun onDestroy() {
         running = false
+        cancelPendingOffline()
         try { unregisterReceiver(batteryReceiver) } catch (_: Exception) { /* not registered */ }
         handler.removeCallbacksAndMessages(null)
         handler.post { collector.flush() }
@@ -670,7 +672,48 @@ class SharingService : Service(), SyncClient.Listener {
         val online = payload.optInt("online", 0) == 1
         if (prefs.lastPartnerOnline == online) return
         prefs.lastPartnerOnline = online
-        NotificationHelper.notifyPartnerEvent(this, online, payload.optString("name").takeIf { it.isNotBlank() })
+        val name = payload.optString("name").takeIf { it.isNotBlank() }
+            ?: prefs.partnerName?.takeIf { it.isNotBlank() }
+            ?: "TA"
+        prefs.partnerName = name
+
+        if (online) {
+            cancelPendingOffline()
+            if (AppVisibility.foreground) {
+                AppEvents.emit("partner_online", mapOf("name" to name))
+            } else {
+                NotificationHelper.notifyPartnerEvent(
+                    this,
+                    true,
+                    name,
+                    NotificationHelper.statusIntent(this),
+                )
+            }
+        } else if (!AppVisibility.foreground) {
+            scheduleOfflineNotification(name)
+        }
+    }
+
+    private fun scheduleOfflineNotification(name: String) {
+        cancelPendingOffline()
+        val runnable = Runnable {
+            pendingOfflineNotify = null
+            if (prefs.lastPartnerOnline == false && !AppVisibility.foreground) {
+                NotificationHelper.notifyPartnerEvent(
+                    this,
+                    false,
+                    name,
+                    NotificationHelper.statusIntent(this),
+                )
+            }
+        }
+        pendingOfflineNotify = runnable
+        handler.postDelayed(runnable, 15_000L)
+    }
+
+    private fun cancelPendingOffline() {
+        pendingOfflineNotify?.let { handler.removeCallbacks(it) }
+        pendingOfflineNotify = null
     }
 
     private fun versionName(): String? = try {

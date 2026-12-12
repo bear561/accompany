@@ -107,6 +107,7 @@ class AccompanyBridge(private val activity: Activity) {
                         result.success(true)
                     }
                     "getUnread" -> result.success(Prefs(activity).unreadCount)
+                    "consumePendingTab" -> result.success(PendingNavigation.consume())
                     "isBatteryUnrestricted" -> result.success(isBatteryUnrestricted())
                     "completeOnboarding" -> {
                         Prefs(activity).onboardingDone = true

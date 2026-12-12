@@ -1,5 +1,6 @@
 package com.accompany.app
 
+import android.content.Intent
 import android.os.Bundle
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -16,12 +17,43 @@ object ChatVisibility {
     var visible: Boolean = false
 }
 
+/** 冷启动时通知带来的目标标签，等 Flutter 挂载后取走。 */
+object PendingNavigation {
+    @Volatile
+    private var tab: String? = null
+
+    fun set(value: String?) {
+        tab = value
+    }
+
+    fun consume(): String? {
+        val value = tab
+        tab = null
+        return value
+    }
+}
+
 class MainActivity : FlutterActivity() {
     private var bridge: AccompanyBridge? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         NotificationHelper.createChannels(this)
+        handleNavigation(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNavigation(intent)
+    }
+
+    private fun handleNavigation(intent: Intent?) {
+        val tab = intent?.getStringExtra(EXTRA_TAB) ?: return
+        PendingNavigation.set(tab)
+        if (AppEvents.sink != null) {
+            AppEvents.emit("navigate", mapOf("tab" to tab))
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
