@@ -80,6 +80,16 @@ class AccompanyBridge(private val activity: Activity) {
                         openNotificationSettings()
                         result.success(true)
                     }
+                    "openChannelSettings" -> {
+                        openChannelSettings(call.argument<String>("channelId"))
+                        result.success(true)
+                    }
+                    "getNotificationStatus" -> result.success(NotificationHelper.channelStatus(activity))
+                    "testNotification" -> {
+                        NotificationHelper.createChannels(activity)
+                        NotificationHelper.notifyTest(activity, NotificationHelper.chatIntent(activity))
+                        result.success(true)
+                    }
                     "requestNotificationPermission" -> requestNotificationPermission(result)
                     "areNotificationsEnabled" -> result.success(areNotificationsEnabled())
                     "isBatteryUnrestricted" -> result.success(isBatteryUnrestricted())
@@ -239,6 +249,22 @@ class AccompanyBridge(private val activity: Activity) {
                 .setData(Uri.parse("package:${activity.packageName}"))
         }
         activity.startActivity(intent)
+    }
+
+    private fun openChannelSettings(channelId: String?) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !channelId.isNullOrBlank()) {
+            try {
+                activity.startActivity(
+                    Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+                        .putExtra(Settings.EXTRA_CHANNEL_ID, channelId),
+                )
+                return
+            } catch (_: Exception) {
+                // 部分 ROM 没有渠道设置页，退回应用通知设置。
+            }
+        }
+        openNotificationSettings()
     }
 
     private var pendingNotificationResult: MethodChannel.Result? = null
