@@ -190,6 +190,10 @@ adb shell cmd appops set com.accompany.app POST_NOTIFICATION allow
 **换手机了怎么办**
 旧手机先「解除配对」，新手机装 App、重新配对即可。
 
+**更新时提示「应用未安装」**
+新旧安装包的签名不一致。更新功能上线后请固定使用同一份 keystore；如果已经换过签名，
+先在手机上卸载旧版本，再装新包（配对信息会丢失，需要重新配对）。
+
 ---
 
 ## 隐私说明
@@ -223,9 +227,32 @@ build\app\outputs\flutter-apk\app-arm64-v8a-release.apk
 
 调试时用 `scripts\build-apk.ps1` 构建 debug 包（约 158 MB，含调试版 Flutter 引擎，只用来抓日志），`scripts\install-apk.ps1` 安装并做好端口反向。
 
-> release 目前用 Flutter 模板自带的 debug 签名，自己侧载没问题；要正式签名就配一个 keystore。
+> release 用固定 keystore 签名：`android/key.properties` + `android/keystore/accompany-release.jks`。
+> 这两个文件不进 git，需要自己备份；换签名后手机上要先卸载旧包才能装新包。
 > 如果 `dl.google.com` 下载 NDK 失败，先跑 `scripts\download-ndk.ps1`。
 > 项目内的 `android/mirrors.init.gradle.kts` 只给本次构建追加阿里云 Maven 镜像，不改全局 Gradle 配置。
+
+### 发布新版本
+
+App 会自己检查更新，不需要再手动传安装包。
+
+1. 改 `pubspec.yaml` 里的 `version`（比如 `1.0.1+2`）
+2. 构建并生成版本清单：
+
+```powershell
+.\scripts\publish-apk.ps1 -VersionCode 2 -VersionName 1.0.1 -Notes "这次更新了什么"
+```
+
+3. 把发布目录同步到服务器：
+
+```bash
+scp -r server\releases\* <user>@<host>:/opt/accompany/server/releases/
+```
+
+4. 对方下次打开 App（24 小时内检查一次）或手动点 设置 → 检查更新，就会看到提示
+
+`server/releases/` 整个目录都在 `.gitignore` 里，版本清单和 APK 都只存在于服务器和本机。
+服务端通过 `RELEASES_DIR` 环境变量指定发布目录，默认是服务端工作目录下的 `releases`。
 
 ### 服务端测试
 
