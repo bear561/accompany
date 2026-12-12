@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../core/api_client.dart';
 import '../core/native_bridge.dart';
+import '../core/presence.dart';
 import '../core/update_info.dart';
 import 'chat_tab.dart';
 import 'settings_tab.dart';
@@ -26,6 +27,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Map<String, dynamic>? _today;
   List<dynamic> _sessions = const [];
   int _index = 0;
+  int _unread = 0;
+  Map<String, dynamic> _notificationStatus = const {};
+  String? _bannerText;
+  String? _bannerTarget;
+  Timer? _bannerTimer;
   Timer? _timer;
   StreamSubscription<Map<String, dynamic>>? _events;
   bool _refreshing = false;
@@ -54,7 +60,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
     _sharing = widget.status['sharing_enabled'] == true;
     _strictFocusAllowed = widget.status['strict_focus_allowed'] == true;
+    _unread = (widget.status['unread_count'] as num?)?.toInt() ?? 0;
     WidgetsBinding.instance.addObserver(this);
+    NativeBridge.setChatVisible(false);
+    _consumePendingTab();
     _refresh();
     _maybeCheckUpdate();
     _timer = Timer.periodic(const Duration(seconds: 5), (_) => _refresh());
@@ -65,30 +74,65 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _bannerTimer?.cancel();
     _events?.cancel();
+    NativeBridge.setChatVisible(false);
     _messageBus.close();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refresh();
+    if (state == AppLifecycleState.resumed) {
+      _refresh();
+      if (_index == 1) NativeBridge.setChatVisible(true);
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      NativeBridge.setChatVisible(false);
+    }
   }
 
   void _onEvent(Map<String, dynamic> event) {
     final type = event['type']?.toString();
+    final payload = event['payload'] is Map
+        ? Map<String, dynamic>.from(event['payload'] as Map)
+        : const <String, dynamic>{};
+
     if (type == 'unpaired') {
       widget.onUnpaired();
       return;
     }
+    if (type == 'navigate') {
+      _handleNavigate(payload['tab']?.toString());
+      return;
+    }
     if (type == 'message') {
-      final payload = event['payload'];
-      if (payload is Map) {
-        _messageBus.add(Map<String, dynamic>.from(payload));
+      _messageBus.add(payload);
+      final unread = (payload['unread'] as num?)?.toInt();
+      if (mounted) {
+        setState(() {
+          if (unread != null) _unread = unread;
+        });
+      }
+      if (_index != 1 &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+          _chatNotificationsWeak) {
+        final name = payload['name']?.toString() ?? 'TA';
+        final text = payload['text']?.toString() ?? '';
+        _showBanner('$name：$text', 'chat');
       }
       return;
     }
-    if (type == 'presence' || type == 'sharing' || type == 'paired' || type == 'focus') {
+    if (type == 'partner_online') {
+      final name = payload['name']?.toString() ?? 'TA';
+      _showBanner('$name 上线了', 'status');
+      return;
+    }
+    if (type == 'presence' ||
+        type == 'sharing' ||
+        type == 'paired' ||
+        type == 'focus' ||
+        type == 'connection') {
       final now = DateTime.now();
       if (_lastAutoRefresh != null &&
           now.difference(_lastAutoRefresh!).inMilliseconds < 2000) {
@@ -97,6 +141,55 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _lastAutoRefresh = now;
       _refresh();
     }
+  }
+
+  bool get _chatNotificationsWeak {
+    if (_notificationStatus['enabled'] == false) return true;
+    final chat = _notificationStatus['chat'];
+    final importance = chat is Map ? (chat['importance'] as num?)?.toInt() : null;
+    return importance != null && importance < 4;
+  }
+
+  void _showBanner(String text, String target) {
+    if (!mounted) return;
+    _bannerTimer?.cancel();
+    setState(() {
+      _bannerText = text;
+      _bannerTarget = target;
+    });
+    _bannerTimer = Timer(const Duration(seconds: 6), () {
+      if (!mounted) return;
+      setState(() {
+        _bannerText = null;
+        _bannerTarget = null;
+      });
+    });
+  }
+
+  void _selectTab(int value) {
+    if (!mounted) return;
+    setState(() {
+      _index = value;
+      if (value == 1) _unread = 0;
+    });
+    NativeBridge.setChatVisible(value == 1);
+  }
+
+  void _markChatRead(int until) {
+    if (_index != 1) return;
+    NativeBridge.markChatRead(until: until);
+    if (mounted && _unread != 0) setState(() => _unread = 0);
+  }
+
+  Future<void> _handleNavigate(String? tab) async {
+    _selectTab(tab == 'chat' ? 1 : 0);
+    await NativeBridge.consumePendingTab();
+  }
+
+  Future<void> _consumePendingTab() async {
+    final tab = await NativeBridge.consumePendingTab();
+    if (!mounted || tab == null) return;
+    _selectTab(tab == 'chat' ? 1 : 0);
   }
 
   Future<void> _refresh() async {
@@ -112,6 +205,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       final notificationsEnabled = await NativeBridge.areNotificationsEnabled();
       final batteryUnrestricted = await NativeBridge.isBatteryUnrestricted();
       final appVersion = await NativeBridge.appVersion();
+      final unread = _index == 1 ? 0 : await NativeBridge.unreadCount();
+      final notificationStatus = await NativeBridge.notificationStatus();
       if (!mounted) return;
       setState(() {
         _me = me;
@@ -127,6 +222,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _notificationsEnabled = notificationsEnabled;
         _batteryUnrestricted = batteryUnrestricted;
         _appVersionName = appVersion['name']?.toString() ?? '';
+        _unread = unread;
+        _notificationStatus = notificationStatus;
         _error = null;
       });
     } catch (e) {
@@ -336,7 +433,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('陪伴'),
+        title: _title(context),
         actions: [
           IconButton(
             onPressed: _refresh,
@@ -350,60 +447,185 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: _refresh,
-        child: IndexedStack(
-          index: _index,
+      body: Column(
+        children: [
+          if (_bannerText != null) _banner(context),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: _refresh,
+              child: IndexedStack(
+                index: _index,
+                children: [
+                  StatusTab(
+                    me: _me,
+                    today: _today,
+                    error: _error,
+                    notificationsEnabled: _notificationsEnabled,
+                    onFixPermissions: () => _selectTab(3),
+                  ),
+                  ChatTab(
+                    api: _api,
+                    selfDeviceId: widget.status['device_id']?.toString(),
+                    messageStream: _messageBus.stream,
+                    partnerName: _me?['partner']?['name']?.toString(),
+                    active: _index == 1,
+                    presence: _today?['presence'] is Map
+                        ? Map<String, dynamic>.from(_today!['presence'] as Map)
+                        : null,
+                    partnerSharing:
+                        _me?['partner']?['sharing_enabled'] == true,
+                    partnerLastSeenAt:
+                        (_me?['partner']?['last_seen_at'] as num?)?.toInt(),
+                    onRead: _markChatRead,
+                  ),
+                  UsageTab(today: _today, sessions: _sessions, error: _error),
+                  SettingsTab(
+                    status: widget.status,
+                    sharing: _sharing,
+                    onSharingChanged: _setSharing,
+                    onUnpair: _unpair,
+                    focus: _focus,
+                    focusAllowed: _focusAllowed,
+                    adminActive: _adminActive,
+                    focusBusy: _focusBusy,
+                    strictFocusAllowed: _strictFocusAllowed,
+                    strictModeChoice: _strictModeChoice,
+                    onFocusAllowedChanged: _setFocusAllowed,
+                    onStrictFocusAllowedChanged: _setStrictFocusAllowed,
+                    onStrictModeChanged: (v) =>
+                        setState(() => _strictModeChoice = v),
+                    onActivateAdmin: _activateAdmin,
+                    onStartFocus: (minutes, strict) =>
+                        _startFocus(minutes, strict: strict),
+                    onEndFocus: _endFocus,
+                    usageAccess: _usageAccess,
+                    notificationsEnabled: _notificationsEnabled,
+                    batteryUnrestricted: _batteryUnrestricted,
+                    appVersion: _appVersionName,
+                    onCheckUpdate: () => _maybeCheckUpdate(manual: true),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _index,
+        onDestinationSelected: _selectTab,
+        destinations: [
+          const NavigationDestination(
+            icon: Icon(Icons.favorite_border),
+            selectedIcon: Icon(Icons.favorite),
+            label: '状态',
+          ),
+          NavigationDestination(
+            icon: _chatIcon(Icons.chat_bubble_outline),
+            selectedIcon: _chatIcon(Icons.chat_bubble),
+            label: '聊天',
+          ),
+          const NavigationDestination(icon: Icon(Icons.bar_chart), label: '使用'),
+          const NavigationDestination(
+            icon: Icon(Icons.settings_outlined),
+            selectedIcon: Icon(Icons.settings),
+            label: '设置',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _title(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final partner = _me?['partner'];
+    if (partner is! Map) return const Text('陪伴');
+
+    final sharing = partner['sharing_enabled'] == true;
+    final presence = _today?['presence'];
+    final online = presence is Map && presence['online'] == 1;
+    final screenOn = presence is Map && presence['screen_on'] == 1;
+    final color = !sharing
+        ? Colors.orange.shade700
+        : online && screenOn
+            ? Colors.green.shade600
+            : online
+                ? Colors.amber.shade700
+                : scheme.outline;
+    final text = presenceText(
+      sharing: sharing,
+      online: online,
+      screenOn: screenOn,
+      lastSeenAt: (partner['last_seen_at'] as num?)?.toInt(),
+    );
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => _selectTab(0),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            StatusTab(
-              me: _me,
-              today: _today,
-              error: _error,
-              notificationsEnabled: _notificationsEnabled,
-              onFixPermissions: () => setState(() => _index = 3),
-            ),
-            ChatTab(
-              api: _api,
-              selfDeviceId: widget.status['device_id']?.toString(),
-              messageStream: _messageBus.stream,
-              partnerName: _me?['partner']?['name']?.toString(),
-            ),
-            UsageTab(today: _today, sessions: _sessions, error: _error),
-            SettingsTab(
-              status: widget.status,
-              sharing: _sharing,
-              onSharingChanged: _setSharing,
-              onUnpair: _unpair,
-              focus: _focus,
-              focusAllowed: _focusAllowed,
-              adminActive: _adminActive,
-              focusBusy: _focusBusy,
-              strictFocusAllowed: _strictFocusAllowed,
-              strictModeChoice: _strictModeChoice,
-              onFocusAllowedChanged: _setFocusAllowed,
-              onStrictFocusAllowedChanged: _setStrictFocusAllowed,
-              onStrictModeChanged: (v) => setState(() => _strictModeChoice = v),
-              onActivateAdmin: _activateAdmin,
-              onStartFocus: (minutes, strict) => _startFocus(minutes, strict: strict),
-              onEndFocus: _endFocus,
-              usageAccess: _usageAccess,
-              notificationsEnabled: _notificationsEnabled,
-              batteryUnrestricted: _batteryUnrestricted,
-              appVersion: _appVersionName,
-              onCheckUpdate: () => _maybeCheckUpdate(manual: true),
+            const Text('陪伴'),
+            const SizedBox(width: 7),
+            Tooltip(
+              message: text,
+              child: Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              ),
             ),
           ],
         ),
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (value) => setState(() => _index = value),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.favorite_border), selectedIcon: Icon(Icons.favorite), label: '状态'),
-          NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: '聊天'),
-          NavigationDestination(icon: Icon(Icons.bar_chart), label: '使用'),
-          NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: '设置'),
-        ],
+    );
+  }
+
+  Widget _chatIcon(IconData icon) {
+    return Badge(
+      label: Text(_unread >= 99 ? '99+' : '$_unread'),
+      isLabelVisible: _unread > 0,
+      child: Icon(icon),
+    );
+  }
+
+  Widget _banner(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.primaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+        child: Row(
+          children: [
+            Icon(
+              Icons.chat_bubble_outline,
+              size: 16,
+              color: scheme.onPrimaryContainer,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                _bannerText!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 13, color: scheme.onPrimaryContainer),
+              ),
+            ),
+            TextButton(
+              onPressed: () {
+                final target = _bannerTarget;
+                _bannerTimer?.cancel();
+                setState(() {
+                  _bannerText = null;
+                  _bannerTarget = null;
+                });
+                _selectTab(target == 'chat' ? 1 : 0);
+              },
+              child: Text(_bannerTarget == 'chat' ? '查看' : '看看'),
+            ),
+          ],
+        ),
       ),
     );
   }
