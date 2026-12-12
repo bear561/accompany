@@ -45,6 +45,9 @@ class SharingService : Service(), SyncClient.Listener {
     private var focusEndAt = 0L
     private var focusStrict = false
     private var strictUnlockedAt = 0L
+    private var catchUpInFlight = false
+    private var lastCatchUpAt = 0L
+    private var lastNotifiedChatSignature: String? = null
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -87,6 +90,7 @@ class SharingService : Service(), SyncClient.Listener {
         if (prefs.isPaired) sync.connect()
         handler.post(tick)
         restoreFocus()
+        restoreChatNotification()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -511,6 +515,7 @@ class SharingService : Service(), SyncClient.Listener {
         if (prefs.lastReadAt < 0) {
             prefs.lastReadAt = payload.optLong("server_ts", System.currentTimeMillis())
         }
+        catchUpMessages()
     }
 
     private fun handlePartnerMessage(payload: JSONObject?) {
@@ -572,6 +577,87 @@ class SharingService : Service(), SyncClient.Listener {
         val arr = JSONArray()
         for (line in lines.takeLast(3)) arr.put(line)
         prefs.recentMessagesJson = arr.toString()
+    }
+
+    private fun catchUpMessages() {
+        if (prefs.lastReadAt < 0) return
+        if (catchUpInFlight) return
+        val now = System.currentTimeMillis()
+        if (now - lastCatchUpAt < 10_000L) return
+        catchUpInFlight = true
+        lastCatchUpAt = now
+        sync.fetchMessages(prefs.lastReadAt) { messages ->
+            handler.post {
+                catchUpInFlight = false
+                applyCatchUp(messages)
+            }
+        }
+    }
+
+    private fun applyCatchUp(messages: List<JSONObject>) {
+        val lastRead = prefs.lastReadAt
+        val partnerMessages = messages
+            .filter { it.optString("sender_device_id") != prefs.deviceId }
+            .filter { it.optLong("created_at", 0L) > lastRead }
+            .distinctBy { it.optString("id") }
+            .sortedBy { it.optLong("created_at", 0L) }
+
+        if (partnerMessages.isEmpty()) {
+            if (prefs.unreadCount == 0) NotificationHelper.cancelChat(this)
+            return
+        }
+
+        val maxAt = partnerMessages.maxOf { it.optLong("created_at", 0L) }
+        prefs.lastSeenAt = maxOf(prefs.lastSeenAt, maxAt)
+
+        if (ChatVisibility.visible) {
+            prefs.lastReadAt = maxOf(prefs.lastReadAt, maxAt)
+            prefs.unreadCount = 0
+            prefs.recentMessagesJson = null
+            NotificationHelper.cancelChat(this)
+            return
+        }
+
+        val count = minOf(partnerMessages.size, 99)
+        val lines = partnerMessages.takeLast(3).map {
+            JSONObject()
+                .put("id", it.optString("id"))
+                .put("text", it.optString("text"))
+                .put("created_at", it.optLong("created_at", 0L))
+        }
+        writeRecentMessages(lines)
+        prefs.unreadCount = count
+
+        val signature = "$count:${partnerMessages.last().optString("id")}"
+        if (signature == lastNotifiedChatSignature) return
+        lastNotifiedChatSignature = signature
+        NotificationHelper.notifyMessages(
+            this,
+            prefs.partnerName,
+            lines.map {
+                NotificationHelper.ChatLine(it.optString("text"), it.optLong("created_at"))
+            },
+            count,
+            NotificationHelper.chatIntent(this),
+        )
+    }
+
+    private fun restoreChatNotification() {
+        if (prefs.unreadCount <= 0 || ChatVisibility.visible) return
+        val lines = readRecentMessages()
+        if (lines.isEmpty()) return
+        val signature = "${prefs.unreadCount}:${lines.last().optString("id")}"
+        lastNotifiedChatSignature = signature
+        NotificationHelper.notifyMessages(
+            this,
+            prefs.partnerName,
+            lines.map {
+                NotificationHelper.ChatLine(it.optString("text"), it.optLong("created_at"))
+            },
+            prefs.unreadCount,
+            NotificationHelper.chatIntent(this),
+            silent = true,
+        )
     }
 
     private fun handlePartnerPresence(payload: JSONObject?) {
