@@ -52,8 +52,17 @@ class NativeBridge {
   static Future<void> openNotificationSettings() =>
       _control.invokeMethod('openNotificationSettings');
 
-  static Future<void> requestNotificationPermission() =>
-      _control.invokeMethod('requestNotificationPermission');
+  static Future<bool> requestNotificationPermission() async =>
+      await _control.invokeMethod<bool>('requestNotificationPermission') ?? false;
+
+  static Future<bool> areNotificationsEnabled() async =>
+      await _control.invokeMethod<bool>('areNotificationsEnabled') ?? false;
+
+  static Future<bool> isBatteryUnrestricted() async =>
+      await _control.invokeMethod<bool>('isBatteryUnrestricted') ?? false;
+
+  static Future<void> completeOnboarding() =>
+      _control.invokeMethod('completeOnboarding');
 
   static Future<bool> hasUsageAccess() async =>
       await _control.invokeMethod<bool>('hasUsageAccess') ?? false;
