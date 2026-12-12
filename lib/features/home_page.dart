@@ -460,6 +460,7 @@ class _UpdateProgressDialogState extends State<UpdateProgressDialog> {
   String _failureText(String? reason) => switch (reason) {
         'checksum' => '安装包校验失败，已删除',
         'install_permission' => '需要允许安装未知应用',
+        'install_error' => '无法打开系统安装器',
         'http' => '服务器返回错误，下载失败',
         _ => '下载失败，请稍后重试',
       };

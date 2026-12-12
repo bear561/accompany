@@ -6,7 +6,7 @@ export type ApkEntry = {
   file: string;
   size: number;
   sha256: string;
-  // Flutter 的 --split-per-abi 会编码成 versionCode*1000 + ABI 序号，
+  // Flutter 的 --split-per-abi 会把 versionCode 编码成 ABI 序号*1000 + 构建号，
   // 客户端比较的是安装包里真实的 versionCode，所以按 ABI 单独存。
   version_code?: number;
 };

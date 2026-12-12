@@ -47,6 +47,7 @@
   "apks": {
     "arm64-v8a": {
       "file": "app-arm64-v8a-release.apk",
+      "version_code": 2002,
       "size": 17500000,
       "sha256": "…"
     }
@@ -58,9 +59,13 @@
 
 `GET /v1/version?abi=arm64-v8a`（无需 Token）
 
+Flutter 的 `--split-per-abi` 会把 APK 的 versionCode 编码成
+`ABI 序号 * 1000 + 构建号`（arm64-v8a 是 2002、armeabi-v7a 是 1002、x86_64 是 4002）。
+客户端比较的是安装包里真实的 versionCode，所以清单按 ABI 保存 `version_code`，接口返回对应值。
+
 ```json
 200 {
-  "version_code": 2,
+  "version_code": 2002,
   "version_name": "1.0.1",
   "notes": "支持应用内更新",
   "published_at": 1765500000000,

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.util.Log
 import androidx.core.content.FileProvider
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -113,8 +114,7 @@ object UpdateDownloader {
                 return
             }
 
-            AppEvents.emit("update_ready", mapOf("file" to target.name, "size" to received))
-            install(context, target)
+            install(context, target, received)
         }
     }
 
@@ -125,17 +125,23 @@ object UpdateDownloader {
         )
     }
 
-    private fun install(context: Context, file: File) {
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.updates",
-            file,
-        )
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    private fun install(context: Context, file: File, size: Long) {
+        try {
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.updates",
+                file,
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            AppEvents.emit("update_ready", mapOf("file" to file.name, "size" to size))
+        } catch (e: Exception) {
+            Log.e("AccompanyUpdate", "install failed", e)
+            AppEvents.emit("update_failed", mapOf("reason" to "install_error"))
         }
-        context.startActivity(intent)
     }
 }
