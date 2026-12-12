@@ -22,8 +22,8 @@ object NotificationHelper {
     const val ID_SHARING = 1001
     const val ID_CHAT = 1003
     private const val ID_FOCUS = 1004
-    private const val ID_PRESENCE_ONLINE = 1005
-    private const val ID_PRESENCE_OFFLINE = 1006
+    const val ID_PRESENCE_ONLINE = 1005
+    const val ID_PRESENCE_OFFLINE = 1006
     private const val LEGACY_CHANNEL_CHAT = "chat"
     private const val LEGACY_CHANNEL_EVENTS = "partner_events"
     private const val PENDING_FLAGS =
@@ -169,23 +169,25 @@ object NotificationHelper {
         openIntent: PendingIntent,
     ) {
         val who = name?.takeIf { it.isNotBlank() } ?: "TA"
-        val channel = if (online) CHANNEL_PRESENCE_ONLINE else CHANNEL_PRESENCE_OFFLINE
-        val id = if (online) ID_PRESENCE_ONLINE else ID_PRESENCE_OFFLINE
+        val spec = presenceNotificationSpec(online)
         val title = if (online) "$who 上线了" else "$who 离线了"
         val text = if (online) "现在可以看看 TA 在用什么" else "等 TA 回来"
-        val builder = NotificationCompat.Builder(context, channel)
+        val nm = context.getSystemService(NotificationManager::class.java)
+        // 上线/离线互斥，避免通知栏同时留着两条矛盾记录。
+        nm?.cancel(if (online) ID_PRESENCE_OFFLINE else ID_PRESENCE_ONLINE)
+        val builder = NotificationCompat.Builder(context, spec.channel)
             .setSmallIcon(R.drawable.ic_stat_accompany)
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(openIntent)
             .setAutoCancel(true)
-            .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_EVENT)
             .setPriority(
                 if (online) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_LOW,
             )
-        if (!online) builder.setSilent(true)
-        context.getSystemService(NotificationManager::class.java)?.notify(id, builder.build())
+        if (spec.alertOnce) builder.setOnlyAlertOnce(true)
+        if (spec.silent) builder.setSilent(true)
+        nm?.notify(spec.id, builder.build())
     }
 
     /** 旧调用点兼容；新代码显式传 openIntent。 */

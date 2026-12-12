@@ -65,6 +65,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // Tink (security-crypto) 在 R8 下引用了 errorprone 的注解类。
     implementation("com.google.errorprone:error_prone_annotations:2.27.0")
+    testImplementation("junit:junit:4.13.2")
 }
 
 flutter {

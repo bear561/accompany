@@ -40,10 +40,8 @@ class AccompanyBridge(private val activity: Activity) {
                         }
                     }
                     "clearPairing" -> {
-                        Prefs(activity).clearPairing()
+                        SharingService.clearChat(activity)
                         ChatVisibility.visible = false
-                        NotificationHelper.cancelChat(activity)
-                        NotificationHelper.cancelPartnerEvents(activity)
                         SharingService.stop(activity)
                         result.success(true)
                     }

@@ -177,6 +177,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   void _markChatRead(int until) {
     if (_index != 1) return;
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
     NativeBridge.markChatRead(until: until);
     if (mounted && _unread != 0) setState(() => _unread = 0);
   }

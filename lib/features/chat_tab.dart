@@ -94,6 +94,9 @@ class _ChatTabState extends State<ChatTab> {
 
   void _markReadIfActive() {
     if (!widget.active) return;
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
     var maxAt = 0;
     for (final message in _messages) {
       final at = (message['created_at'] as num?)?.toInt() ?? 0;
