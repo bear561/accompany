@@ -20,6 +20,7 @@ import {
   type DeviceRow,
 } from './db.ts';
 import { bearerToken, createDevice, deviceByToken } from './auth.ts';
+import { apkPath, apkSize, apkStream, loadManifest, pickApk } from './releases.ts';
 import { broadcastToPartner, notifyPairDevices } from './hub.ts';
 import { isDay, localDay, parseDailyStats, parsePresence, parseSessions, parseUsageDaily } from './validate.ts';
 
@@ -76,6 +77,40 @@ function tooManyJoinAttempts(ip: string): boolean {
 
 export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.get('/health', async () => ({ ok: true, ts: Date.now() }));
+
+  // 公开的版本清单：客户端在配对后、甚至未配对时都能检查更新。
+  app.get('/v1/version', async (req, reply) => {
+    const query = req.query as { abi?: unknown } | undefined;
+    const abi = typeof query?.abi === 'string' ? query.abi : '';
+    const manifest = await loadManifest();
+    const picked = manifest ? pickApk(manifest, abi) : null;
+    if (!manifest || !picked) return reply.code(404).send({ error: 'no_release' });
+    return {
+      version_code: manifest.version_code,
+      version_name: manifest.version_name,
+      notes: manifest.notes ?? '',
+      published_at: manifest.published_at ?? 0,
+      apk: {
+        abi: picked.abi,
+        url: `/releases/${picked.entry.file}`,
+        size: picked.entry.size,
+        sha256: picked.entry.sha256,
+      },
+    };
+  });
+
+  app.get('/releases/:file', async (req, reply) => {
+    const { file } = req.params as { file: string };
+    const manifest = await loadManifest();
+    const listed = manifest
+      ? Object.values(manifest.apks).some((apk) => apk.file === file)
+      : false;
+    const full = listed ? apkPath(file) : null;
+    if (!full) return reply.code(404).send({ error: 'not_found' });
+    reply.header('Content-Type', 'application/vnd.android.package-archive');
+    reply.header('Content-Length', apkSize(full));
+    return reply.send(apkStream(full));
+  });
 
   app.post('/v1/pair/create', async (req) => {
     const body = bodyOf(req);

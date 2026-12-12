@@ -25,3 +25,8 @@ android/app/release/
 *.aab
 *.jks
 *.keystore
+
+# 发布包与签名（不进仓库）
+server/releases/
+android/key.properties
+android/keystore/
