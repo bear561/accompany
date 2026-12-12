@@ -163,7 +163,7 @@
 
 | 字段 | 含义 |
 |---|---|
-| `last_read_at` | 最后已读消息的 `created_at`（服务端时间） |
+| `last_read_at` | 最后已读消息的 `created_at`（服务端时间）；`-1` 表示尚未初始化 |
 | `last_seen_at` | 本机见过的最后一条消息的 `created_at` |
 | `unread_count` | 当前未读数（用于角标和通知） |
 | `recent_messages` | 最近 3 条对方消息的 JSON（`id`、`text`、`created_at`） |
@@ -177,14 +177,27 @@
   原生取 `max(last_read_at, until)`，未读清零，取消通知。
 - 解除配对：清空以上字段并取消聊天/上线通知。
 
+**首次初始化（含升级）：** `last_read_at` 默认 `-1`。服务第一次收到 `hello` 时，
+如果仍是 `-1`，直接把它设为 `hello.server_ts`，不补拉、不通知。
+这样升级/重装后不会把旧版本里已经读过的历史消息当成「99 条新消息」。
+升级前已存在、但升级后才到达的消息，以首次握手时间为界，算作新消息。
+新建配对也走同一条路径：配对前的历史（如果有）不会被当成未读。
+
 ### 重连补发
 
-1. WebSocket 连上后，原生调用 `GET /v1/messages?after=<last_read_at>&limit=100`。
-2. 过滤出对方发的、`created_at > last_read_at` 的消息，按 ID 去重，按时间升序。
-3. 如果聊天页可见：推进 `last_read_at` 到最大时间，未读清零，不通知。
-4. 如果聊天页不可见且有新消息：未读数设为过滤后的条数（上限 99），
+1. WebSocket 连上后，如果 `last_read_at < 0`，先按「首次初始化」种子，不做补拉。
+2. 否则原生调用 `GET /v1/messages?after=<last_read_at>&limit=100`，10 秒内最多一次，
+   避免网络抖动时反复请求。
+3. 服务端返回的是 `after` 之后**最新的** 100 条（先按时间倒序取窗口，再升序返回），
+   不是最旧的 100 条。这样通知里的「最近 3 条」始终是最新内容，新消息不会因为窗口被旧消息占满而漏掉。
+4. 过滤出对方发的、`created_at > last_read_at` 的消息，按 ID 去重，按时间升序。
+5. 如果聊天页可见：推进 `last_read_at` 到最大时间，未读清零，不通知。
+6. 如果聊天页不可见且有新消息：未读数设为过滤后的条数（上限 99，显示 `99+`），
    用最近 3 条更新通知；如果未读数和最新消息 ID 都没变，不重复响铃。
-5. 进程重启时如果本地还有未读数，先静默恢复一条通知；随后重连补拉，有新消息才响铃。
+7. 进程重启时如果本地还有未读数，先静默恢复一条通知；随后重连补拉，有新消息才响铃。
+
+不做分页：未读超过 100 时只按 100 计，最旧的未读不逐条补。聊天页本身也只加载最近 100 条，
+两者口径一致。
 
 服务端若还是旧版本、不认识 `after`，会返回最近 100 条；客户端仍然按
 `created_at > last_read_at` 过滤，所以不会把已读消息当成新消息，部署顺序不受限制。
@@ -216,7 +229,9 @@
 
 `GET /v1/messages?after=<毫秒时间戳>&limit=<1..200>`
 
-- 返回 `created_at > after` 的消息，按 `created_at` 升序，最多 `limit` 条（默认 100）。
+- 返回 `created_at > after` 的消息中**最新的** `limit` 条，按 `created_at` 升序，默认 100。
+  实现上先按 `created_at DESC LIMIT ?` 取窗口，再反转成升序；不能直接用
+  `ORDER BY created_at ASC LIMIT ?`，否则返回的是最旧的 100 条。
 - 响应仍为 `{ "messages": [...], "self_device_id": "…" }`。
 - 不带 `after` 时保持现有行为（最近 N 条，升序返回）。
 - `after` 不是有限数字时返回 `400 { "error": "invalid_after" }`。
@@ -274,10 +289,10 @@
 `Prefs` 新增：
 
 ```kotlin
-var lastReadAt: Long
-var lastSeenAt: Long
-var unreadCount: Int
-var recentMessagesJson: String?
+var lastReadAt: Long        // 默认 -1，表示尚未初始化
+var lastSeenAt: Long        // 默认 0
+var unreadCount: Int        // 默认 0
+var recentMessagesJson: String?  // 默认 null
 ```
 
 - `clearPairing()` 同时清空以上字段。
@@ -311,6 +326,8 @@ var recentMessagesJson: String?
   - 未读数、底部角标、顶栏圆点、页内横幅、聊天可见性上报、通知状态、深链处理。
 - `lib/features/chat_tab.dart`
   - 顶部在线状态栏；`active` 与 `onRead` 回调；加载/收消息时上报已读。
+  - 5 秒轮询在非聊天页也会跑，**只有 `active == true` 且 App 在前台时才调用
+    `onRead` / `markChatRead`**，否则会把用户还没看到的未读悄悄清掉。
 - `lib/features/settings_tab.dart`
   - 「通知提醒」自检区块。
 - `lib/features/status_tab.dart`
@@ -340,6 +357,7 @@ var recentMessagesJson: String?
 
 - `chat-test.mjs` 增加：
   - 发两条消息，`after=第一条时间` 只返回第二条。
+  - 发三条消息，`after=第一条时间&limit=2` 返回第二、三条（最新的两条），而不是第一、二条。
   - 返回顺序为升序。
   - 响应仍带 `self_device_id`。
   - `after=abc` 返回 400。
@@ -371,6 +389,13 @@ var recentMessagesJson: String?
    - 未读通知静默恢复；重连后有新消息才响铃。
 10. 解除配对。
     - 双方通知被清除，未读字段清零。
+
+## 实现方已定的取舍
+
+- **首次初始化不把历史当未读**：`last_read_at` 默认 `-1`，首次 `hello` 用 `server_ts` 静默种子。
+  这解决升级后 `MY_PACKAGE_REPLACED` 立即拉起服务、把旧消息误报成大量未读的问题。
+- **增量窗口取最新 `limit` 条而不是最旧**：保证通知内容是最新的；超过 100 条不追求逐条补。
+- **补拉节流**：连接建立后触发，10 秒内最多一次；同一未读数 + 最新消息 ID 不重复响铃。
 
 ## 留给实现者的细节
 
