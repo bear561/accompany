@@ -72,6 +72,30 @@ assert.equal(hist.messages[1].text, '在的～');
 assert.equal(hist.self_device_id, a.device_id);
 console.log('ok  history ordered + self id');
 
+// 再发三条，验证 after 过滤 + 返回最新窗口
+await new Promise((r) => setTimeout(r, 20));
+await api('/v1/messages', { method: 'POST', token: b.token, body: { text: '在忙吗' } });
+await new Promise((r) => setTimeout(r, 20));
+await api('/v1/messages', { method: 'POST', token: a.token, body: { text: '刚看到' } });
+await new Promise((r) => setTimeout(r, 20));
+await api('/v1/messages', { method: 'POST', token: b.token, body: { text: '等你' } });
+
+const base = hist.messages[hist.messages.length - 1].created_at;
+const incAll = await api(`/v1/messages?after=${base}&limit=10`, { token: a.token });
+assert.equal(incAll.messages.length, 3);
+assert.deepEqual(incAll.messages.map((m) => m.text), ['在忙吗', '刚看到', '等你']);
+
+const inc = await api(`/v1/messages?after=${base}&limit=2`, { token: a.token });
+assert.equal(inc.messages.length, 2);
+assert.equal(inc.messages[0].text, '刚看到');
+assert.equal(inc.messages[1].text, '等你');
+assert.equal(inc.self_device_id, a.device_id);
+
+const bad = await fetch(`${BASE}/v1/messages?after=abc`, {
+  headers: { Authorization: `Bearer ${a.token}` },
+});
+assert.equal(bad.status, 400);
+
 // empty text rejected
 let rejected = false;
 try {

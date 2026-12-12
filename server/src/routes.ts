@@ -9,6 +9,7 @@ import {
   insertMessage,
   insertSessions,
   listMessages,
+  listMessagesAfter,
   logPairEvent,
   partnerSnapshot,
   setFocusAllowed,
@@ -310,8 +311,16 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.get('/v1/messages', async (req, reply) => {
     const device = auth(req, reply);
     if (!device) return;
-    const query = req.query as { limit?: string; before?: string };
+    const query = req.query as { limit?: string; before?: string; after?: string };
     const limit = Math.min(Math.max(Number(query.limit ?? 100) || 100, 1), 200);
+
+    if (query.after !== undefined) {
+      const after = Number(query.after);
+      if (!Number.isFinite(after)) return reply.code(400).send({ error: 'invalid_after' });
+      const rows = listMessagesAfter(device.pair_id, after, limit);
+      return { messages: rows, self_device_id: device.id };
+    }
+
     const before = query.before ? Number(query.before) : undefined;
     const rows = listMessages(device.pair_id, limit, Number.isFinite(before) ? before : undefined);
     return { messages: rows.reverse(), self_device_id: device.id };
