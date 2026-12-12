@@ -1,7 +1,7 @@
 import { WebSocketServer } from 'ws';
 import type { WebSocket } from 'ws';
 import type { Server } from 'node:http';
-import { db, getPartner, upsertPresence, type DeviceRow } from './db.ts';
+import { db, getPartner, getPresence, upsertPresence, type DeviceRow } from './db.ts';
 import { deviceByToken } from './auth.ts';
 import { parsePresence } from './validate.ts';
 
@@ -87,10 +87,17 @@ function onConnection(ws: WebSocket, device: DeviceRow): void {
     });
   }
 
+  const partner = getPartner(device);
+  const partnerPresence =
+    partner && partner.sharing_enabled === 1 ? getPresence(partner.id) ?? null : null;
+
   send(ws, 'hello', {
     device_id: device.id,
     pair_id: device.pair_id,
-    partner: getPartner(device) ? { id: getPartner(device)!.id } : null,
+    partner: partner
+      ? { id: partner.id, name: partner.name, sharing_enabled: partner.sharing_enabled === 1 }
+      : null,
+    partner_presence: partnerPresence,
     server_ts: Date.now(),
   });
 
