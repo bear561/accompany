@@ -462,6 +462,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     error: _error,
                     notificationsEnabled: _notificationsEnabled,
                     onFixPermissions: () => _selectTab(3),
+                    chatNotificationsWeak: _chatNotificationsWeak,
+                    onFixChatNotifications: () =>
+                        NativeBridge.openChannelSettings('chat_v2'),
                   ),
                   ChatTab(
                     api: _api,
@@ -503,6 +506,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     batteryUnrestricted: _batteryUnrestricted,
                     appVersion: _appVersionName,
                     onCheckUpdate: () => _maybeCheckUpdate(manual: true),
+                    notificationStatus: _notificationStatus,
+                    onTestNotification: () =>
+                        NativeBridge.sendTestNotification(),
+                    onOpenChannelSettings: (id) =>
+                        NativeBridge.openChannelSettings(id),
                   ),
                 ],
               ),
