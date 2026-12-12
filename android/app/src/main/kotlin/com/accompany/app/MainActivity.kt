@@ -10,6 +10,12 @@ object AppVisibility {
     var foreground: Boolean = false
 }
 
+/** 聊天页是否正在前台显示；原生据此决定是否弹系统通知。 */
+object ChatVisibility {
+    @Volatile
+    var visible: Boolean = false
+}
+
 class MainActivity : FlutterActivity() {
     private var bridge: AccompanyBridge? = null
 
@@ -41,6 +47,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onPause() {
         AppVisibility.foreground = false
+        ChatVisibility.visible = false
         super.onPause()
     }
 

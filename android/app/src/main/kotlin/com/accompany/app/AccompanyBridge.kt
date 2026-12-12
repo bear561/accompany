@@ -41,6 +41,9 @@ class AccompanyBridge(private val activity: Activity) {
                     }
                     "clearPairing" -> {
                         Prefs(activity).clearPairing()
+                        ChatVisibility.visible = false
+                        NotificationHelper.cancelChat(activity)
+                        NotificationHelper.cancelPartnerEvents(activity)
                         SharingService.stop(activity)
                         result.success(true)
                     }
@@ -92,6 +95,18 @@ class AccompanyBridge(private val activity: Activity) {
                     }
                     "requestNotificationPermission" -> requestNotificationPermission(result)
                     "areNotificationsEnabled" -> result.success(areNotificationsEnabled())
+                    "setChatVisible" -> {
+                        ChatVisibility.visible = call.argument<Boolean>("visible") ?: false
+                        result.success(true)
+                    }
+                    "markChatRead" -> {
+                        SharingService.markChatRead(
+                            activity,
+                            call.argument<Number>("until")?.toLong() ?: 0L,
+                        )
+                        result.success(true)
+                    }
+                    "getUnread" -> result.success(Prefs(activity).unreadCount)
                     "isBatteryUnrestricted" -> result.success(isBatteryUnrestricted())
                     "completeOnboarding" -> {
                         Prefs(activity).onboardingDone = true
@@ -204,6 +219,7 @@ class AccompanyBridge(private val activity: Activity) {
             "service_running" to SharingService.running,
             "has_usage_access" to UsageAccess.has(activity),
             "notifications_enabled" to areNotificationsEnabled(),
+            "unread_count" to prefs.unreadCount,
             "battery_unrestricted" to isBatteryUnrestricted(),
             "onboarding_done" to prefs.onboardingDone,
             "device_name" to prefs.deviceName,
