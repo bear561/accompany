@@ -88,8 +88,12 @@ class _RootPageState extends State<RootPage> with WidgetsBindingObserver {
     }
 
     final status = _status!;
-    if (status['has_usage_access'] != true) {
+    if (status['onboarding_done'] != true) {
       return OnboardingPage(onDone: _load);
+    }
+    // 引导走完后权限被撤销：直接回到使用情况访问这一步。
+    if (status['has_usage_access'] != true) {
+      return OnboardingPage(startAt: 2, onDone: _load);
     }
     if (status['paired'] != true) {
       return PairingPage(status: status, onPaired: _load);
