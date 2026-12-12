@@ -87,6 +87,32 @@ class AccompanyBridge(private val activity: Activity) {
                         Prefs(activity).onboardingDone = true
                         result.success(true)
                     }
+                    "getAppVersion" -> result.success(appVersion())
+                    "getDeviceAbi" -> result.success(
+                        Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a",
+                    )
+                    "canInstallPackages" -> result.success(UpdateDownloader.canInstall(activity))
+                    "openInstallSettings" -> {
+                        UpdateDownloader.openInstallSettings(activity)
+                        result.success(true)
+                    }
+                    "downloadUpdate" -> {
+                        val url = call.argument<String>("url")
+                        val sha256 = call.argument<String>("sha256") ?: ""
+                        val fileName = call.argument<String>("fileName") ?: "update.apk"
+                        if (url.isNullOrBlank()) {
+                            result.error("bad_args", "url required", null)
+                        } else {
+                            UpdateDownloader.start(activity, url, sha256, fileName)
+                            result.success(true)
+                        }
+                    }
+                    "getLastUpdateCheckAt" -> result.success(Prefs(activity).lastUpdateCheckAt)
+                    "setLastUpdateCheckAt" -> {
+                        Prefs(activity).lastUpdateCheckAt =
+                            call.argument<Number>("ms")?.toLong() ?: 0L
+                        result.success(true)
+                    }
                     "hasUsageAccess" -> result.success(UsageAccess.has(activity))
                     "isAdminActive" -> result.success(Focus.isAdminActive(activity))
                     "activateAdmin" -> {
@@ -219,6 +245,17 @@ class AccompanyBridge(private val activity: Activity) {
 
     private fun areNotificationsEnabled(): Boolean =
         NotificationManagerCompat.from(activity).areNotificationsEnabled()
+
+    private fun appVersion(): Map<String, Any?> {
+        val info = activity.packageManager.getPackageInfo(activity.packageName, 0)
+        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode.toInt()
+        } else {
+            @Suppress("DEPRECATION")
+            info.versionCode
+        }
+        return mapOf("code" to code, "name" to (info.versionName ?: ""))
+    }
 
     private fun isBatteryUnrestricted(): Boolean {
         val pm = activity.getSystemService(PowerManager::class.java)

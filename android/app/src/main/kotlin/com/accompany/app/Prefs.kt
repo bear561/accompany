@@ -69,6 +69,11 @@ class Prefs(context: Context) {
         get() = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
         set(value) = prefs.edit().putBoolean(KEY_ONBOARDING_DONE, value).apply()
 
+    /** 上次检查更新的时间，用于 24 小时节流。 */
+    var lastUpdateCheckAt: Long
+        get() = prefs.getLong(KEY_UPDATE_CHECK_AT, 0L)
+        set(value) = prefs.edit().putLong(KEY_UPDATE_CHECK_AT, value).apply()
+
     var deviceName: String
         get() = prefs.getString(KEY_DEVICE_NAME, null) ?: defaultDeviceName()
         set(value) = prefs.edit().putString(KEY_DEVICE_NAME, value).apply()
@@ -118,6 +123,7 @@ class Prefs(context: Context) {
         private const val KEY_FOCUS_END = "focus_end_at"
         private const val KEY_FOCUS_STRICT = "focus_strict_active"
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
+        private const val KEY_UPDATE_CHECK_AT = "last_update_check_at"
         private const val KEY_DEVICE_NAME = "device_name"
         private const val KEY_PARTNER_ONLINE = "partner_online"
 
