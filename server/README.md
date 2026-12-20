@@ -72,22 +72,24 @@ curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
 sudo apt install -y nodejs
 
 # 2. 放置代码
-sudo mkdir -p /opt/accompany /var/lib/accompany
-sudo cp -r server /opt/accompany/
-cd /opt/accompany/server && sudo npm install --omit=dev
+# 把 server/ 里的 src、package.json、package-lock.json 传到 /opt/accompany/server/
+# 发布过的 APK 和 version.json 传到 /opt/accompany/server/releases/
+sudo mkdir -p /opt/accompany/server
+cd /opt/accompany/server && sudo npm ci --omit=dev
 
 # 3. systemd（见 deploy/accompany-server.service）
 sudo cp deploy/accompany-server.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now accompany-server
+curl http://127.0.0.1:8787/health
 
-# 4. TLS 反代（见 deploy/Caddyfile）
+# 4. TLS 反代（见 deploy/Caddyfile，先把示例域名换成自己的）
 sudo caddy reload --config /etc/caddy/Caddyfile
 ```
 
-数据库备份（cron）：
+数据库默认在 `/opt/accompany/server/data/accompany.db`。备份（cron）：
 
 ```bash
-sqlite3 /var/lib/accompany/accompany.db ".backup '/var/lib/accompany/backup-$(date +%F).db'"
+sqlite3 /opt/accompany/server/data/accompany.db ".backup '/opt/accompany/backup-$(date +%F).db'"
 ```
 
 > 香港节点域名无需 ICP 备案；TLS 用 Caddy 自动申请 Let's Encrypt 证书。
