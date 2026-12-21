@@ -107,6 +107,7 @@ class SharingService : Service(), SyncClient.Listener {
                     strict = intent.getBooleanExtra("strict", false),
                 )
             }
+            ACTION_FOCUS_LOCAL_END -> endFocusLocal()
             ACTION_STOP -> {
                 stopSelf()
                 return START_NOT_STICKY
@@ -363,7 +364,8 @@ class SharingService : Service(), SyncClient.Listener {
                 if (!prefs.focusAllowed) return
                 beginFocus(
                     endsAt = payload.optLong("ends_at", 0L),
-                    strict = payload.optBoolean("strict", false),
+                    // 服务端 JSON 里 strict 是数字 1/0，optBoolean 对数字会返回默认值 false。
+                    strict = payload.optBoolean("strict", false) || payload.optInt("strict", 0) == 1,
                 )
             }
             "end" -> endFocusLocal()
@@ -763,6 +765,7 @@ class SharingService : Service(), SyncClient.Listener {
         const val ACTION_RESUME = "com.accompany.app.action.RESUME"
         const val ACTION_FOCUS_END = "com.accompany.app.action.FOCUS_END"
         const val ACTION_FOCUS_LOCAL = "com.accompany.app.action.FOCUS_LOCAL"
+        const val ACTION_FOCUS_LOCAL_END = "com.accompany.app.action.FOCUS_LOCAL_END"
         const val ACTION_STOP = "com.accompany.app.action.STOP"
 
         @Volatile
@@ -796,6 +799,14 @@ class SharingService : Service(), SyncClient.Listener {
 
         fun stop(context: Context) {
             context.stopService(Intent(context, SharingService::class.java))
+        }
+
+        /** 只结束本机专注/严格模式，不再重复请求服务端。 */
+        fun endLocalFocus(context: Context) {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, SharingService::class.java).setAction(ACTION_FOCUS_LOCAL_END),
+            )
         }
     }
 }

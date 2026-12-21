@@ -356,7 +356,8 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const device = auth(req, reply);
     if (!device) return;
     endFocus(device.pair_id);
-    broadcastToPartner(device, 'focus', { action: 'end', name: device.name });
+    // 结束事件要通知双方，发起方本机也要立刻停掉严格模式循环。
+    notifyPairDevices(device.pair_id, 'focus', { action: 'end', name: device.name });
     return { ok: true };
   });
 

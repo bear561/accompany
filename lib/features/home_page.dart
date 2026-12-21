@@ -311,10 +311,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_focusBusy) return;
     setState(() => _focusBusy = true);
     try {
-      await _api.endFocus();
+      try {
+        await _api.endFocus();
+      } catch (_) {
+        // 服务端不可达时也先结束本机专注，避免继续锁屏
+      }
+      try {
+        await NativeBridge.endLocalFocus();
+      } catch (_) {
+        // ignore
+      }
       await _refresh();
-    } catch (_) {
-      // ignore
     } finally {
       if (mounted) setState(() => _focusBusy = false);
     }

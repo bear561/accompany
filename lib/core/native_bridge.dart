@@ -100,6 +100,9 @@ class NativeBridge {
   static Future<void> startLocalFocus({required bool strict, required int endsAt}) =>
       _control.invokeMethod('startLocalFocus', {'strict': strict, 'endsAt': endsAt});
 
+  static Future<void> endLocalFocus() =>
+      _control.invokeMethod('endLocalFocus');
+
   static Future<Map<String, dynamic>> appVersion() async {
     final raw = await _control.invokeMethod<Map<dynamic, dynamic>>('getAppVersion');
     return Map<String, dynamic>.from(raw ?? const {});

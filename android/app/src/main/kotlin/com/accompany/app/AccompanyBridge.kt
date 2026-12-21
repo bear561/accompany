@@ -167,6 +167,10 @@ class AccompanyBridge(private val activity: Activity) {
                         )
                         result.success(true)
                     }
+                    "endLocalFocus" -> {
+                        SharingService.endLocalFocus(activity)
+                        result.success(true)
+                    }
                     "setFocusAllowed" -> {
                         val allowed = call.argument<Boolean>("allowed") ?: false
                         Prefs(activity).focusAllowed = allowed
