@@ -77,4 +77,10 @@ jobs:
             if [ -n "${ANDROID_HOME:-}" ]; then echo "sdk.dir=$ANDROID_HOME"; fi
           } > local.properties
           chmod +x gradlew
-          ./gradlew testDebugUnitTest --no-daemon
+          set +e
+          ./gradlew testDebugUnitTest --no-daemon > /tmp/gradle.log 2>&1
+          rc=$?
+          if [ $rc -ne 0 ]; then
+            grep -E "What went wrong|Caused by:|error:|Exception|FAILURE|NDK|SDK|local.properties" -A2 /tmp/gradle.log | head -40 | sed 's/^/::error::/' || true
+            exit $rc
+          fi
