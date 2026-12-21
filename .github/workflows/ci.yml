@@ -9,6 +9,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+  statuses: write
+
 jobs:
   server:
     name: Server tests
@@ -81,6 +85,11 @@ jobs:
           ./gradlew testDebugUnitTest --no-daemon --console=plain > /tmp/gradle.log 2>&1
           rc=$?
           if [ $rc -ne 0 ]; then
-            tail -n 30 /tmp/gradle.log | sed 's/^/::error::/' || true
+            DESC=$(tail -n 8 /tmp/gradle.log | tr '\r\n' '  ' | tr -s ' ' | cut -c1-130)
+            curl -s -X POST \
+              -H "Authorization: Bearer ${{ github.token }}" \
+              -H "Accept: application/vnd.github+json" \
+              "${{ github.api_url }}/repos/${{ github.repository }}/statuses/${{ github.sha }}" \
+              -d "{\"state\":\"failure\",\"context\":\"gradle-failure\",\"description\":\"$DESC\"}" >/dev/null || true
             exit $rc
           fi
