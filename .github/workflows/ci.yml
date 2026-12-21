@@ -49,8 +49,6 @@ jobs:
   app:
     name: App tests
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v5
 
@@ -59,13 +57,17 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - uses: android-actions/setup-android@v3
-        continue-on-error: true
+      - name: Cache Android NDK
+        uses: actions/cache@v4
         with:
-          packages: |
-            platforms;android-36
-            build-tools;36.0.0
-            ndk;28.2.13676358
+          path: /usr/local/lib/android/sdk/ndk/28.2.13676358
+          key: android-ndk-28.2.13676358
+
+      - name: Install Android SDK packages
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
 
       - uses: subosito/flutter-action@v2
         with:
@@ -90,38 +92,4 @@ jobs:
           flutter.sdk=$FLUTTER_SDK
           sdk.dir=$SDK_ROOT
           EOF
-          chmod +x gradlew
-          set +e
-          ./gradlew testDebugUnitTest --no-daemon --console=plain > /tmp/gradle.log 2>&1
-          rc=$?
-          cat /tmp/gradle.log
-          exit $rc
-
-      - name: Save failure diagnostics
-        if: failure()
-        run: |
-          {
-            echo "sha=$GITHUB_SHA"
-            echo "== gradle.log =="
-            tail -n 200 /tmp/gradle.log 2>/dev/null || true
-            echo "== env =="
-            echo "PATH=$PATH"
-            command -v flutter || true
-            command -v sdkmanager || true
-            echo "FLUTTER_ROOT=${FLUTTER_ROOT:-}"
-            echo "ANDROID_HOME=${ANDROID_HOME:-}"
-            echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-}"
-            echo "== local.properties =="
-            cat android/local.properties 2>&1 || true
-            echo "== sdk packages =="
-            ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}/platforms" 2>&1 || true
-            ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" 2>&1 || true
-            ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk" 2>&1 || true
-            sdkmanager --list_installed 2>&1 | tail -30 || true
-          } > failure.txt
-          git config user.email "ci@users.noreply.github.com"
-          git config user.name "github-actions[bot]"
-          git checkout -B ci-logs
-          git add -f failure.txt
-          git commit -m "CI failure for $GITHUB_SHA" || true
-          git push -f origin ci-logs
+          ./gradlew testDebugUnitTest --no-daemon --console=plain
