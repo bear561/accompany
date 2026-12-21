@@ -430,8 +430,7 @@ class SharingService : Service(), SyncClient.Listener {
                 deviceLocked -> strictUnlockedAt = 0L
                 AppVisibility.foreground -> strictUnlockedAt = 0L
                 collector.currentPackage == packageName -> strictUnlockedAt = 0L
-                // 前台状态未知时宁可不锁，避免把用户挡在自己的 App 外面。
-                collector.currentPackage == null -> strictUnlockedAt = 0L
+                // 已解锁且不在「陪伴」里（包括桌面、系统页等被排除的页面）就开始倒计时。
                 else -> {
                     if (strictUnlockedAt == 0L) strictUnlockedAt = now
                     if (now - strictUnlockedAt >= STRICT_GRACE_MS) {
@@ -441,14 +440,14 @@ class SharingService : Service(), SyncClient.Listener {
                     }
                 }
             }
-            handler.postDelayed(this, 3_000L)
+            handler.postDelayed(this, STRICT_TICK_MS)
         }
     }
 
     private fun startStrictLoop() {
         handler.removeCallbacks(strictTick)
         strictUnlockedAt = 0L
-        handler.postDelayed(strictTick, 3_000L)
+        handler.postDelayed(strictTick, STRICT_TICK_MS)
     }
 
     private fun stopStrictLoop() {
@@ -753,7 +752,8 @@ class SharingService : Service(), SyncClient.Listener {
         private const val UPLOAD_INTERVAL_MS = 5 * 60_000L
         private const val CLEANUP_INTERVAL_MS = 6 * 60 * 60_000L
         private const val FRESH_EVENT_MS = 60_000L
-        private const val STRICT_GRACE_MS = 8_000L
+        private const val STRICT_GRACE_MS = 5_000L
+        private const val STRICT_TICK_MS = 1_000L
         private const val PENDING_FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         private val chatStateLock = Any()
         private val chatNotifyDeduper = ChatNotifyDeduper()
