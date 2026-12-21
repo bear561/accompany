@@ -78,9 +78,9 @@ jobs:
           } > local.properties
           chmod +x gradlew
           set +e
-          ./gradlew testDebugUnitTest --no-daemon > /tmp/gradle.log 2>&1
+          ./gradlew testDebugUnitTest --no-daemon --console=plain > /tmp/gradle.log 2>&1
           rc=$?
           if [ $rc -ne 0 ]; then
-            grep -E "What went wrong|Caused by:|error:|Exception|FAILURE|NDK|SDK|local.properties" -A2 /tmp/gradle.log | head -40 | sed 's/^/::error::/' || true
+            tail -n 30 /tmp/gradle.log | sed 's/^/::error::/' || true
             exit $rc
           fi
