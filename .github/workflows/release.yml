@@ -1,0 +1,133 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - pubspec.yaml
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: 更新说明（展示在 App 的更新弹窗里）
+        required: false
+        default: ''
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Build and deploy
+    runs-on: ubuntu-latest
+    env:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
+      DEPLOY_PATH: ${{ secrets.DEPLOY_PATH || '/opt/accompany/server' }}
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Read version from pubspec
+        id: version
+        env:
+          INPUT_NOTES: ${{ github.event.inputs.notes }}
+        run: |
+          raw=$(grep -E '^version:' pubspec.yaml | awk '{print $2}')
+          name=${raw%%+*}
+          code=${raw##*+}
+          if [ -z "$name" ] || [ -z "$code" ] || [ "$name" = "$raw" ]; then
+            echo "pubspec.yaml version must look like 1.2.3+4" >&2
+            exit 1
+          fi
+          notes="${INPUT_NOTES:-}"
+          if [ -z "$notes" ]; then
+            notes="版本 $name"
+          fi
+          {
+            echo "name=$name"
+            echo "code=$code"
+          } >> "$GITHUB_OUTPUT"
+          echo "NOTES=$notes" >> "$GITHUB_ENV"
+          echo "Version $name+$code"
+
+      - name: Decode signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "Missing Android signing secrets" >&2
+            exit 1
+          fi
+          mkdir -p android/keystore
+          echo "$KEYSTORE_BASE64" | base64 -d > android/keystore/accompany-release.jks
+          cat > android/key.properties <<EOF
+          storeFile=../keystore/accompany-release.jks
+          storePassword=$STORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+
+      - name: Build release APKs
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          flutter pub get
+          flutter build apk --release --split-per-abi \
+            --build-name "$VERSION_NAME" --build-number "$VERSION_CODE"
+
+      - name: Generate release manifest
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: node scripts/release-manifest.mjs
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: accompany-release-${{ steps.version.outputs.name }}
+          path: server/releases/
+          retention-days: 30
+
+      - name: Deploy to server
+        if: env.DEPLOY_HOST != ''
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "$DEPLOY_PORT" "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+          SSH_OPTS="-i $HOME/.ssh/deploy_key -p $DEPLOY_PORT -o StrictHostKeyChecking=yes"
+          REMOTE="$DEPLOY_USER@$DEPLOY_HOST"
+
+          rsync -az --delete -e "ssh $SSH_OPTS" server/releases/ "$REMOTE:$DEPLOY_PATH/releases/"
+          rsync -az --delete -e "ssh $SSH_OPTS" server/src/ "$REMOTE:$DEPLOY_PATH/src/"
+          rsync -az -e "ssh $SSH_OPTS" server/package.json server/package-lock.json "$REMOTE:$DEPLOY_PATH/"
+
+          ssh $SSH_OPTS "$REMOTE" "
+            set -e
+            cd '$DEPLOY_PATH'
+            npm ci --omit=dev
+            systemctl restart accompany-server
+            sleep 2
+            curl -fsS http://127.0.0.1:8787/health
+          "

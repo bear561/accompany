@@ -263,6 +263,27 @@ scp -r server\releases\* <user>@<host>:/opt/accompany/server/releases/
 `server/releases/` 整个目录都在 `.gitignore` 里，版本清单和 APK 都只存在于服务器和本机。
 服务端通过 `RELEASES_DIR` 环境变量指定发布目录，默认是服务端工作目录下的 `releases`。
 
+### CI/CD（GitHub Actions）
+
+- `.github/workflows/ci.yml`：推送 main 和 PR 时运行 Flutter analyze/test、Android 单元测试、服务端类型检查与 e2e/chat/focus 测试。
+- `.github/workflows/release.yml`：`pubspec.yaml` 变更推送到 main 时自动发布，或在 Actions 页面手动触发（可填更新说明）。流程是读取 `pubspec.yaml` 的 `version: X.Y.Z+N` → 签名构建 split APK → 生成 `version.json` → 上传构建产物 → 部署到服务器。
+
+在仓库 Settings → Secrets and variables → Actions 配置：
+
+| Secret | 说明 |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | `android/keystore/accompany-release.jks` 的 base64（PowerShell：`[Convert]::ToBase64String([IO.File]::ReadAllBytes('android\keystore\accompany-release.jks'))`） |
+| `ANDROID_KEYSTORE_PASSWORD` | keystore 密码（`key.properties` 的 `storePassword`） |
+| `ANDROID_KEY_ALIAS` | 密钥别名（`keyAlias`） |
+| `ANDROID_KEY_PASSWORD` | 密钥密码（`keyPassword`） |
+| `DEPLOY_HOST` | 服务器地址；不配置则只构建产物、跳过部署 |
+| `DEPLOY_USER` | SSH 用户，例如 `root` |
+| `DEPLOY_SSH_KEY` | 部署用 SSH 私钥 |
+| `DEPLOY_PORT` | 可选，默认 `22` |
+| `DEPLOY_PATH` | 可选，默认 `/opt/accompany/server` |
+
+CD 会用 rsync 同步 `server/releases/` 和 `server/src/`，在服务器执行 `npm ci --omit=dev` 并重启 `accompany-server`。
+
 ### 服务端测试
 
 ```bash
