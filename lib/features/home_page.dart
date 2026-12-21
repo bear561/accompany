@@ -270,7 +270,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Future<void> _activateAdmin() async {
-    await NativeBridge.activateAdmin();
+    try {
+      await NativeBridge.activateAdmin();
+    } catch (_) {
+      _toast('无法打开设备管理器设置');
+      return;
+    }
     // 用户从系统页面回来后，RootPage 会触发刷新；这里也主动检查一次。
     final active = await NativeBridge.isAdminActive();
     if (mounted) setState(() => _adminActive = active);

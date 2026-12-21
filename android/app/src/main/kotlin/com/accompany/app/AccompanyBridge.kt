@@ -140,8 +140,11 @@ class AccompanyBridge(private val activity: Activity) {
                     "hasUsageAccess" -> result.success(UsageAccess.has(activity))
                     "isAdminActive" -> result.success(Focus.isAdminActive(activity))
                     "activateAdmin" -> {
-                        Focus.activate(activity)
-                        result.success(true)
+                        if (Focus.activate(activity)) {
+                            result.success(true)
+                        } else {
+                            result.error("activate_failed", "无法打开设备管理器设置", null)
+                        }
                     }
                     "lockScreen" -> result.success(Focus.lockNow(activity))
                     "startLocalFocus" -> {

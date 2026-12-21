@@ -270,6 +270,19 @@ class LocalDb(context: Context) : SQLiteOpenHelper(context.applicationContext, D
         writableDatabase.insertWithOnConflict("meta", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
+    fun setMetas(values: Map<String, String>) {
+        if (values.isEmpty()) return
+        inTransaction { db ->
+            for ((key, value) in values) {
+                val row = ContentValues().apply {
+                    put("key", key)
+                    put("value", value)
+                }
+                db.insertWithOnConflict("meta", null, row, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+        }
+    }
+
     /** 保留 180 天日聚合、14 天会话；定期调用即可。 */
     fun cleanup(now: Long) {
         writableDatabase.execSQL("DELETE FROM sessions WHERE uploaded = 1 AND ended_at < ?", arrayOf(now - 14L * 86_400_000))

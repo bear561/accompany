@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="device_admin_label">陪伴 · 专注锁屏</string>
+    <string name="device_admin_description">仅用于「一起专注」时锁屏。你随时可以在系统设置里停用，锁屏后也可用自己的密码正常解锁。</string>
+</resources>

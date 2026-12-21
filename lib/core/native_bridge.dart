@@ -134,8 +134,8 @@ class NativeBridge {
   static Future<bool> isAdminActive() async =>
       await _control.invokeMethod<bool>('isAdminActive') ?? false;
 
-  static Future<void> activateAdmin() =>
-      _control.invokeMethod('activateAdmin');
+  static Future<bool> activateAdmin() async =>
+      await _control.invokeMethod<bool>('activateAdmin') ?? false;
 
   static Future<bool> lockScreen() async =>
       await _control.invokeMethod<bool>('lockScreen') ?? false;
