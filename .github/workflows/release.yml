@@ -102,6 +102,7 @@ jobs:
           VERSION_NAME: ${{ steps.version.outputs.name }}
           VERSION_CODE: ${{ steps.version.outputs.code }}
         run: |
+          chmod +x android/gradlew
           flutter pub get
           flutter build apk --release --split-per-abi \
             --build-name "$VERSION_NAME" --build-number "$VERSION_CODE"
