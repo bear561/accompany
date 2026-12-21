@@ -52,7 +52,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - uses: subosito/flutter-action@v2
         with:
@@ -70,5 +70,11 @@ jobs:
       - name: Android unit tests
         working-directory: android
         run: |
+          # settings.gradle.kts 从 local.properties 读取 flutter.sdk（本地由 Flutter CLI 生成）。
+          FLUTTER_SDK="$(dirname "$(dirname "$(command -v flutter)")")"
+          {
+            echo "flutter.sdk=$FLUTTER_SDK"
+            if [ -n "${ANDROID_HOME:-}" ]; then echo "sdk.dir=$ANDROID_HOME"; fi
+          } > local.properties
           chmod +x gradlew
           ./gradlew testDebugUnitTest --no-daemon
