@@ -43,6 +43,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // 用独立包名安装调试版，不覆盖手机上正在用的正式版。
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         release {
             signingConfig = if (keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")
