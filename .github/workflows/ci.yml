@@ -86,10 +86,23 @@ jobs:
           rc=$?
           if [ $rc -ne 0 ]; then
             DESC=$(tail -n 8 /tmp/gradle.log | tr '\r\n' '  ' | tr -s ' ' | cut -c1-130)
-            curl -s -X POST \
-              -H "Authorization: Bearer ${{ github.token }}" \
-              -H "Accept: application/vnd.github+json" \
-              "${{ github.api_url }}/repos/${{ github.repository }}/statuses/${{ github.sha }}" \
-              -d "{\"state\":\"failure\",\"context\":\"gradle-failure\",\"description\":\"$DESC\"}" >/dev/null || true
+            DESC="$DESC" API="${{ github.api_url }}" REPO="${{ github.repository }}" \
+              SHA="${{ github.sha }}" TOKEN="${{ github.token }}" python3 - <<'PY' || true
+          import json, os, urllib.request
+          body = json.dumps({
+              "state": "failure",
+              "context": "gradle-failure",
+              "description": os.environ["DESC"],
+          }).encode()
+          req = urllib.request.Request(
+              f"{os.environ['API']}/repos/{os.environ['REPO']}/statuses/{os.environ['SHA']}",
+              data=body,
+              headers={
+                  "Authorization": f"Bearer {os.environ['TOKEN']}",
+                  "Accept": "application/vnd.github+json",
+              },
+          )
+          urllib.request.urlopen(req).read()
+          PY
             exit $rc
           fi
