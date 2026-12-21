@@ -49,6 +49,8 @@ jobs:
   app:
     name: App tests
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
 
@@ -92,4 +94,20 @@ jobs:
           flutter.sdk=$FLUTTER_SDK
           sdk.dir=$SDK_ROOT
           EOF
-          ./gradlew testDebugUnitTest --no-daemon --console=plain
+          set +e
+          ./gradlew testDebugUnitTest --no-daemon --console=plain 2>&1 | tee /tmp/gradle.log
+          exit ${PIPESTATUS[0]}
+
+      - name: Save failure diagnostics
+        if: failure()
+        run: |
+          {
+            echo "sha=$GITHUB_SHA"
+            tail -n 200 /tmp/gradle.log 2>/dev/null || true
+          } > failure.txt
+          git config user.email "ci@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git checkout -B ci-logs
+          git add -f failure.txt
+          git commit -m "CI failure for $GITHUB_SHA" || true
+          git push -f origin ci-logs
