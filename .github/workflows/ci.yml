@@ -60,6 +60,7 @@ jobs:
           java-version: '21'
 
       - uses: android-actions/setup-android@v3
+        continue-on-error: true
         with:
           packages: |
             platforms;android-36
@@ -104,11 +105,19 @@ jobs:
             echo "== gradle.log =="
             tail -n 200 /tmp/gradle.log 2>/dev/null || true
             echo "== env =="
+            echo "PATH=$PATH"
             command -v flutter || true
+            command -v sdkmanager || true
             echo "FLUTTER_ROOT=${FLUTTER_ROOT:-}"
             echo "ANDROID_HOME=${ANDROID_HOME:-}"
             echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-}"
-            ls -la "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}" 2>&1 | head -30 || true
+            echo "== local.properties =="
+            cat android/local.properties 2>&1 || true
+            echo "== sdk packages =="
+            ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}/platforms" 2>&1 || true
+            ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" 2>&1 || true
+            ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk" 2>&1 || true
+            sdkmanager --list_installed 2>&1 | tail -30 || true
           } > failure.txt
           git config user.email "ci@users.noreply.github.com"
           git config user.name "github-actions[bot]"
